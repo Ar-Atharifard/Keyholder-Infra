@@ -1,0 +1,31 @@
+- name: Inspect effective SSH user restrictions for the observer
+  ansible.builtin.command:
+    argv: [/usr/sbin/sshd, -T, -C, 'user=kh-observer,addr={{ domestic_foreign_ipv4 }},host={{ domestic_foreign_ipv4 }}']
+  register: observer_ssh_policy
+  changed_when: false
+  no_log: true
+- name: Extend an existing AllowUsers policy without replacing administrator entries
+  ansible.builtin.lineinfile:
+    path: /etc/ssh/sshd_config
+    regexp: '^AllowUsers kh-observer@\S+ # keyholder-observer$'
+    line: 'AllowUsers kh-observer@{{ domestic_foreign_ipv4 }} # keyholder-observer'
+    insertbefore: BOF
+    backup: true
+    validate: /usr/sbin/sshd -t -f %s
+  register: observer_allow_users
+  when: observer_ssh_policy.stdout is search('(?mi)^allowusers ')
+- name: Check the resulting observer SSH policy before reload
+  ansible.builtin.command:
+    argv: [/usr/sbin/sshd, -T, -C, 'user=kh-observer,addr={{ domestic_foreign_ipv4 }},host={{ domestic_foreign_ipv4 }}']
+  register: observer_ssh_result
+  changed_when: false
+  no_log: true
+- name: Require the source-scoped observer entry in a restricted SSH policy
+  ansible.builtin.assert:
+    that: "observer_ssh_result.stdout is not search('(?mi)^allowusers ') or ('kh-observer@' ~ domestic_foreign_ipv4) in observer_ssh_result.stdout.split()"
+    fail_msg: A conditional SSH policy still excludes the observer; review AllowUsers before retrying. Existing administrator entries were preserved.
+- name: Reload SSH only when observer access changed
+  ansible.builtin.systemd_service:
+    name: ssh
+    state: reloaded
+  when: observer_allow_users.changed | default(false)

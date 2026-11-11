@@ -1,0 +1,47 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+[project]
+name = "keyholder-infra"
+version = "0.2.0"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["keyholder-admin==0.2.0"]
+[project.scripts]
+keyholder-infra = "keyholder_infra.cli:main"
+[project.optional-dependencies]
+dev = [
+    "pytest>=8,<10",
+    "ruff>=0.9,<1",
+    "keyholder==0.3.0; python_version >= '3.12'",
+    "pyyaml>=6,<7",
+    "jinja2>=3.1,<4",
+    "ansible-core==2.20.1; python_version >= '3.12'",
+]
+[tool.hatch.build.targets.wheel]
+packages = ["src/keyholder_infra", "scripts"]
+[tool.hatch.build.targets.sdist]
+include = [
+    "src",
+    "scripts",
+    "tests",
+    "deploy",
+    "docs",
+    "releases",
+    "docker-compose.yml",
+    "ansible.cfg",
+    "README.md",
+    "LICENSE",
+    "pyproject.toml",
+    "keyholder.1",
+]
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+[tool.ruff]
+line-length = 100
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.uv.sources]
+keyholder = { path = "../keyholder" }
+keyholder-admin = { path = "../keyholder-admin" }

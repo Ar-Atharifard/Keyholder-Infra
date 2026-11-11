@@ -1,0 +1,98 @@
+- name: Restore the foreign VPS from declarative configuration
+  hosts: recovery_targets
+  become: true
+  any_errors_fatal: true
+  gather_facts: false
+  vars_files:
+  - '{{ deployment_config | default(playbook_dir ~ ''/../../../.private/deployment.yml'') }}'
+  - '{{ deployment_secrets | default(playbook_dir ~ ''/../../../.private/secrets.yml'') }}'
+  vars:
+    recovery_start_applications: false
+  tasks:
+  - name: Select the entrypoint scope explicitly
+    ansible.builtin.set_fact:
+      recovery_environment: production
+      recovery_start_applications: false
+  - name: Reject a conflicting entrypoint mode
+    ansible.builtin.assert:
+      that:
+      - recovery_environment == "production"
+      - not ((foreign_prepare_only | default(false) | bool) and (foreign_resume | default(false) | bool))
+      fail_msg: Use the dedicated rehearsal or production entrypoint; mode overrides are not supported.
+  - name: Validate configuration and pin verified host identity
+    ansible.builtin.import_role:
+      name: ../roles/keyholder
+      tasks_from: preflight
+      public: true
+  - name: Require completed preparation before resuming
+    ansible.builtin.stat:
+      path: /var/lib/keyholder-recovery/host-prepared
+    register: foreign_prepared
+    when: foreign_resume | default(false) | bool
+  - name: Refuse resuming a target that was not prepared
+    ansible.builtin.assert:
+      that: foreign_prepared.stat.isreg | default(false)
+      fail_msg: Run --prepare on the intended new VPS before --resume.
+    when: foreign_resume | default(false) | bool
+  - name: Gather native facts on a prepared target
+    ansible.builtin.setup:
+    when: foreign_resume | default(false) | bool
+  - name: Prepare native Python without requiring target Python
+    ansible.builtin.import_role:
+      name: ../roles/keyholder
+      tasks_from: bootstrap-python
+      public: true
+    when: not (foreign_resume | default(false) | bool)
+  - name: Host security
+    ansible.builtin.import_role:
+      name: ../roles/keyholder
+      tasks_from: stages/host-security
+      public: true
+    when: not (foreign_resume | default(false) | bool)
+  - name: Bootstrap
+    ansible.builtin.import_role:
+      name: ../roles/keyholder
+      tasks_from: stages/bootstrap
+      public: true
+  - name: Record completed empty-host preparation
+    ansible.builtin.copy:
+      dest: /var/lib/keyholder-recovery/host-prepared
+      content: "Host prerequisites and administrative SSH prepared; no application data restored.\n"
+      owner: root
+      group: root
+      mode: '0600'
+    when: foreign_prepare_only | default(false) | bool
+  - name: Explain preparation boundary
+    ansible.builtin.debug:
+      msg: "New host prepared. No backup restored or applications started. Keep the old VPS running until final handover; use --resume only after the final snapshot and old-writer shutdown."
+    when: foreign_prepare_only | default(false) | bool
+  - name: Require old writers stopped before any application restoration
+    ansible.builtin.assert:
+      that: deployment_old_foreign_stopped | bool
+      fail_msg: Stop the old writers and declare handover before restoring application data.
+    when: not (foreign_prepare_only | default(false) | bool)
+  - name: Download
+    ansible.builtin.import_role:
+      name: ../roles/keyholder
+      tasks_from: stages/download
+      public: true
+    when: not (foreign_prepare_only | default(false) | bool)
+  - name: Restore
+    ansible.builtin.import_role:
+      name: ../roles/keyholder
+      tasks_from: stages/restore
+      public: true
+    when: not (foreign_prepare_only | default(false) | bool)
+  - name: Activate
+    ansible.builtin.import_role:
+      name: ../roles/keyholder
+      tasks_from: stages/activate
+      public: true
+    when: not (foreign_prepare_only | default(false) | bool)
+
+- name: Complete an approved foreign-only replacement in the same run
+  ansible.builtin.import_playbook: foreign-cutover.yml
+  when:
+  - deployment_cutover_approved | default(false) | bool
+  - not (deployment_old_domestic_stopped | default(false) | bool)
+  - not (foreign_prepare_only | default(false) | bool)

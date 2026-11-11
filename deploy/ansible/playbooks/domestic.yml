@@ -1,0 +1,184 @@
+- name: Read observer identity from the restored foreign VPS
+  hosts: recovery_targets
+  become: true
+  any_errors_fatal: true
+  gather_facts: false
+  vars_files:
+  - '{{ deployment_config | default(playbook_dir ~ ''/../../../.private/deployment.yml'') }}'
+  - '{{ deployment_secrets | default(playbook_dir ~ ''/../../../.private/secrets.yml'') }}'
+  vars:
+    ansible_user: khadmin
+    ansible_port: 2222
+  tasks:
+  - name: Select the entrypoint scope explicitly
+    ansible.builtin.set_fact:
+      recovery_environment: production
+      recovery_start_applications: false
+  - name: Reject a conflicting entrypoint mode
+    ansible.builtin.assert:
+      that:
+      - recovery_environment == "production"
+      fail_msg: Use the dedicated rehearsal or production entrypoint; mode overrides are not supported.
+  - name: Select the restored foreign administrator for all subsequent delegation
+    ansible.builtin.set_fact:
+      ansible_user: khadmin
+      ansible_port: 2222
+  - name: Require configured domestic handover and cutover approval
+    ansible.builtin.assert:
+      that:
+      - deployment_old_domestic_stopped | bool
+      - deployment_cutover_approved | bool
+      fail_msg: Declare completed node handover and DNS cutover approval before running.
+  - &id001
+    name: Validate configuration and pin verified host identity
+    ansible.builtin.import_role:
+      name: ../roles/keyholder
+      tasks_from: preflight
+      public: true
+  - name: Verify restored foreign API
+    ansible.builtin.uri:
+      url: http://127.0.0.1:18000/health
+      use_proxy: false
+      status_code: 200
+  - name: Ensure complete operations packages exist for legacy restores
+    ansible.builtin.import_role:
+      name: ../roles/keyholder
+      tasks_from: operations-packages
+      public: true
+  - name: Ensure the observer connection exists for captured legacy releases
+    ansible.builtin.import_role:
+      name: ../roles/keyholder
+      tasks_from: observer-client
+      public: true
+  - name: Read observer public key
+    ansible.builtin.slurp:
+      src: /etc/keyholder/domestic-monitor.key.pub
+    register: observer_key
+- name: Restore and activate the domestic VPS
+  hosts: domestic_targets
+  become: true
+  any_errors_fatal: true
+  gather_facts: false
+  vars_files:
+  - '{{ deployment_config | default(playbook_dir ~ ''/../../../.private/deployment.yml'') }}'
+  - '{{ deployment_secrets | default(playbook_dir ~ ''/../../../.private/secrets.yml'') }}'
+  tasks:
+  - name: Select the entrypoint scope explicitly
+    ansible.builtin.set_fact:
+      recovery_environment: production
+      recovery_start_applications: false
+  - name: Reject a conflicting entrypoint mode
+    ansible.builtin.assert:
+      that:
+      - recovery_environment == "production"
+      fail_msg: Use the dedicated rehearsal or production entrypoint; mode overrides are not supported.
+  - *id001
+  - name: Require old domestic identity stopped and cutover approved
+    ansible.builtin.assert:
+      that:
+      - deployment_old_domestic_stopped | bool
+      - deployment_cutover_approved | bool
+      fail_msg: Declare completed node handover and approve the configured cutover before running.
+  - name: Prepare native Python without requiring target Python
+    ansible.builtin.import_role:
+      name: ../roles/keyholder
+      tasks_from: bootstrap-python
+      public: true
+  - name: Host security
+    ansible.builtin.import_role:
+      name: ../roles/keyholder
+      tasks_from: stages/host-security
+      public: true
+  - name: Write verified controller SSH aliases for streaming transfer
+    ansible.builtin.copy:
+      dest: '{{ replacement_ssh_config }}'
+      mode: '0600'
+      content: "{% for host, alias in [('replacement-foreign','replacement-foreign'),('replacement-domestic','replacement-domestic')]\
+        \ %}\nHost {{ alias }}\n HostName {{ hostvars[host].ansible_host }}\n User khadmin\n Port 2222\n IdentityFile\
+        \ {{ deployment_ssh_private_key_file | to_json }}\n IdentitiesOnly yes\n StrictHostKeyChecking yes\n UserKnownHostsFile\
+        \ {{ deployment_known_hosts_file | to_json }}\n ClearAllForwardings yes\n{% endfor %}\n"
+    delegate_to: localhost
+    become: false
+  - name: Stream and verify the captured domestic archive
+    ansible.builtin.command:
+      argv:
+      - '{{ ansible_playbook_python }}'
+      - '{{ playbook_dir }}/../../../scripts/transfer_node.py'
+      - replacement-foreign
+      - replacement-domestic
+      - --ssh-config
+      - '{{ replacement_ssh_config }}'
+    delegate_to: localhost
+    become: false
+    changed_when: true
+  - name: Use the authenticated observer public key
+    ansible.builtin.set_fact:
+      domestic_observer_public_key: '{{ hostvars[''replacement-foreign''].observer_key.content | b64decode | trim
+        }}'
+  - name: Domestic
+    ansible.builtin.import_role:
+      name: ../roles/keyholder
+      tasks_from: stages/domestic
+      public: true
+  - name: Domestic observer
+    ansible.builtin.import_role:
+      name: ../roles/keyholder
+      tasks_from: stages/domestic-observer
+      public: true
+  - name: Read the domestic public host key over authenticated SSH
+    ansible.builtin.slurp:
+      src: /etc/ssh/ssh_host_ed25519_key.pub
+    register: gate_host_key
+  - name: Verify the configured domestic IPv6 belongs to this machine
+    ansible.builtin.command:
+      argv:
+      - /usr/bin/python3
+      - -c
+      - import json,subprocess,sys; assigned={a["local"] for n in json.loads(subprocess.check_output(["ip","-j","address"]))
+        for a in n.get("addr_info",[])}; assert sys.argv[1] in assigned
+      - '{{ replacement_domestic_ipv6 }}'
+    changed_when: false
+    when: replacement_domestic_ipv6 | length > 0
+  - name: Pin the new observer identity on the foreign replacement
+    ansible.builtin.copy:
+      dest: /etc/keyholder/domestic-monitor.known_hosts
+      content: '[{{ replacement_domestic_ipv4 }}]:2222 {{ (gate_host_key.content | b64decode).split()[0:2] | join(''
+        '') }}
+
+        '
+      mode: '0600'
+    delegate_to: replacement-foreign
+  - name: Permit reviewed domestic activation
+    ansible.builtin.set_fact:
+      domestic_activate: true
+  - name: Domestic activate
+    ansible.builtin.import_role:
+      name: ../roles/keyholder
+      tasks_from: stages/domestic-activate
+      public: true
+- name: Validate the pair and activate operational jobs
+  hosts: recovery_targets
+  become: true
+  any_errors_fatal: true
+  gather_facts: false
+  vars_files:
+  - '{{ deployment_config | default(playbook_dir ~ ''/../../../.private/deployment.yml'') }}'
+  - '{{ deployment_secrets | default(playbook_dir ~ ''/../../../.private/secrets.yml'') }}'
+  vars:
+    ansible_user: khadmin
+    ansible_port: 2222
+  tasks:
+  - name: Select the entrypoint scope explicitly
+    ansible.builtin.set_fact:
+      recovery_environment: production
+      recovery_start_applications: false
+  - name: Reject a conflicting entrypoint mode
+    ansible.builtin.assert:
+      that:
+      - recovery_environment == "production"
+      fail_msg: Use the dedicated rehearsal or production entrypoint; mode overrides are not supported.
+  - name: Accept pair
+    ansible.builtin.import_role:
+      name: ../roles/keyholder
+      tasks_from: stages/accept-pair
+      public: true

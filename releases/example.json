@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "core": {
+    "version": "0.3.0",
+    "commit": "REPLACE_WITH_REVIEWED_COMMIT",
+    "image": "REPLACE_WITH_IMAGE_AT_SHA256_DIGEST"
+  },
+  "admin": {
+    "version": "0.2.0",
+    "commit": "REPLACE_WITH_REVIEWED_COMMIT"
+  },
+  "infra": {
+    "version": "0.2.0",
+    "commit": "REPLACE_WITH_REVIEWED_COMMIT"
+  },
+  "artifacts": {
+    "keyholder_admin-0.2.0-py3-none-any.whl": "REPLACE_WITH_SHA256",
+    "keyholder_infra-0.2.0-py3-none-any.whl": "REPLACE_WITH_SHA256"
+  }
+}

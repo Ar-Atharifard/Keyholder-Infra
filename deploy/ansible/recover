@@ -1,0 +1,4 @@
+#!/bin/sh
+# Compatibility alias for isolated rehearsal; production has dedicated entrypoints.
+set -eu
+exec "$(dirname -- "$0")/../rehearse" "$@"

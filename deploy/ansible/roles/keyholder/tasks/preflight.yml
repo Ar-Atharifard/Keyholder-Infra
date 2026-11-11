@@ -1,0 +1,97 @@
+- name: Validate single-target deployment scope
+  ansible.builtin.assert:
+    that:
+    - ansible_play_hosts_all | length == 1
+    - ansible_limit | default('') == ''
+    fail_msg: Each entrypoint targets one VPS. Do not use --limit to skip required companion-host checks.
+    quiet: true
+- name: Require confirmation of the selected disposable target
+  ansible.builtin.assert:
+    that:
+    - deployment_empty_hosts_confirmed | bool
+    fail_msg: 'Set deployment_empty_hosts_confirmed: true in .private/deployment.yml only after confirming this
+      is the intended empty, disposable VM/VPS.'
+    quiet: true
+- name: Validate the entrypoint environment
+  ansible.builtin.assert:
+    that:
+    - recovery_environment in ['production', 'rehearsal']
+    fail_msg: Use the dedicated rehearsal or production entrypoint.
+    quiet: true
+- name: Validate the configured PUBLIC server host key
+  ansible.builtin.assert:
+    that:
+    - bootstrap_ssh_host_key is defined
+    - bootstrap_ssh_host_key is match('^ssh-ed25519 [A-Za-z0-9+/=]+( .*)?$')
+    - '''CHANGE_ME'' not in bootstrap_ssh_host_key'
+    fail_msg: Set bootstrap_ssh_host_key in the target inventory to the FULL output of cat /etc/ssh/ssh_host_ed25519_key.pub
+      on the VM/provider console. It must start with ssh-ed25519; a SHA256 fingerprint, file path or private key
+      is not accepted.
+    quiet: true
+- name: Validate the SSH target address
+  ansible.builtin.assert:
+    that:
+    - ansible_host is match('^[0-9a-fA-F:.]+$')
+    fail_msg: Set ansible_host in the inventory to the VM/VPS IP address.
+    quiet: true
+- name: Validate the computer SSH private-key path
+  ansible.builtin.assert:
+    that:
+    - deployment_ssh_private_key_file is match('^/')
+    fail_msg: Set deployment_ssh_private_key_file in .private/deployment.yml to the absolute private-key path on
+      your computer.
+    quiet: true
+- name: Require declared production handover
+  ansible.builtin.assert:
+    that:
+    - deployment_console_access_confirmed | bool
+    - deployment_policy_reviewed | bool
+    - (deployment_old_foreign_stopped | bool) or (foreign_prepare_only | default(false) | bool)
+    fail_msg: Complete console/policy review and stop the old foreign writers, then declare those completed actions
+      in .private/deployment.yml.
+    quiet: true
+  when: recovery_environment == 'production'
+- name: Validate the configured production network
+  ansible.builtin.import_tasks: '{{ role_path }}/tasks/network.yml'
+  when: recovery_environment == 'production'
+- name: Require a pinned production snapshot
+  ansible.builtin.assert:
+    that:
+    - recovery_snapshot is match('^[0-9a-f]{64}$')
+    fail_msg: Set recovery_snapshot to the full 64-character snapshot ID in .private/deployment.yml. latest is allowed
+      only for rehearsal.
+    quiet: true
+  when: recovery_environment == 'production' and not (foreign_prepare_only | default(false) | bool)
+- name: Require a valid rehearsal snapshot selection
+  ansible.builtin.assert:
+    that:
+    - recovery_snapshot is string and (recovery_snapshot == 'latest' or recovery_snapshot is match('^[0-9a-f]{64}$'))
+    fail_msg: 'Set recovery_snapshot: latest in .private/deployment.yml for this VM, or supply a full 64-character
+      snapshot ID. The example CHANGE_ME value cannot be restored.'
+    quiet: true
+  when: recovery_environment == 'rehearsal'
+- name: Validate secrets before changing the target
+  ansible.builtin.import_tasks: '{{ role_path }}/tasks/repository-validate.yml'
+- name: Validate the administrative public key before production bootstrap
+  ansible.builtin.assert:
+    that:
+    - host_admin_public_key is match('^ssh-ed25519 [A-Za-z0-9+/=]+( .*)?$')
+    fail_msg: Provide the matching administrator Ed25519 public key file before deployment.
+  when: recovery_environment == 'production'
+- name: Create private controller state directory
+  ansible.builtin.file:
+    path: '{{ deployment_known_hosts_file | dirname }}'
+    state: directory
+    mode: '0700'
+  delegate_to: localhost
+  become: false
+- name: Pin the independently verified initial SSH identity
+  ansible.builtin.known_hosts:
+    path: '{{ deployment_known_hosts_file }}'
+    name: '{{ ansible_host if ansible_port | default(22) | int == 22 else "[" ~ ansible_host ~ "]:" ~ (ansible_port
+      | string) }}'
+    key: '{{ (ansible_host if ansible_port | default(22) | int == 22 else "[" ~ ansible_host ~ "]:" ~ (ansible_port
+      | string)) ~ " " ~ bootstrap_ssh_host_key }}'
+    hash_host: true
+  delegate_to: localhost
+  become: false

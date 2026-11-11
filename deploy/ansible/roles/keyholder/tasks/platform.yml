@@ -1,0 +1,21 @@
+- name: Load supported platform profiles
+  ansible.builtin.include_vars:
+    file: '{{ role_path }}/vars/platform.yml'
+- name: Normalize the distribution release
+  ansible.builtin.set_fact:
+    keyholder_platform_release: '{{ ansible_facts.distribution_version if ansible_facts.distribution == "Ubuntu"
+      else ansible_facts.distribution_major_version }}'
+- name: Validate operating system, architecture and optional environment pins
+  ansible.builtin.assert:
+    that:
+    - (ansible_facts.distribution ~ '-' ~ keyholder_platform_release) in keyholder_platform_profiles
+    - ansible_facts.architecture in keyholder_platform_architectures
+    - keyholder_expected_distribution | default(ansible_facts.distribution) == ansible_facts.distribution
+    - keyholder_expected_version | default(keyholder_platform_release) | string == keyholder_platform_release |
+      string
+    fail_msg: Supported targets are Ubuntu 22.04, Ubuntu 24.04 and Debian 13 on amd64; check environment pins.
+- name: Select platform-specific repository settings
+  ansible.builtin.set_fact:
+    keyholder_platform: '{{ keyholder_platform_profiles[ansible_facts.distribution ~ "-" ~ keyholder_platform_release]
+      }}'
+    keyholder_docker_arch: '{{ keyholder_platform_architectures[ansible_facts.architecture] }}'

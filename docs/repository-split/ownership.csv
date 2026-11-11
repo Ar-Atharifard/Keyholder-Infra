@@ -1,0 +1,250 @@
+path,owner,migration_note
+.dockerignore,Marzban-Keyholder,Retain; review references during extraction
+.env.example,Marzban-Keyholder,Retain; review references during extraction
+.github/workflows/ci.yml,Marzban-Keyholder,Rewrite build/release/export references for repository boundaries
+.github/workflows/release.yml,Marzban-Keyholder,Rewrite build/release/export references for repository boundaries
+.gitignore,Marzban-Keyholder,Retain; review references during extraction
+.gitleaks.toml,Marzban-Keyholder,Retain; review references during extraction
+.gitleaksignore,Marzban-Keyholder,Retain; review references during extraction
+CONTRIBUTING.md,Marzban-Keyholder,Retain; review references during extraction
+Dockerfile,Marzban-Keyholder,Rewrite build/release/export references for repository boundaries
+LICENSE,Marzban-Keyholder,Retain; review references during extraction
+README.md,Marzban-Keyholder,Rewrite build/release/export references for repository boundaries
+SECURITY.md,Marzban-Keyholder,Retain; review references during extraction
+alembic.ini,Marzban-Keyholder,Retain; review references during extraction
+deploy/ansible/README.md,keyholder-infra,Operational implementation; review dependencies before moving
+deploy/ansible/ansible.cfg,keyholder-infra,Operational implementation; review dependencies before moving
+deploy/ansible/host,keyholder-infra,Operational implementation; review dependencies before moving
+deploy/ansible/inventory/domestic.example.yml,keyholder-infra,Operational implementation; review dependencies before moving
+deploy/ansible/inventory/example.yml,keyholder-infra,Operational implementation; review dependencies before moving
+deploy/ansible/inventory/host.example.yml,keyholder-infra,Operational implementation; review dependencies before moving
+deploy/ansible/playbooks/activate.yml,keyholder-infra,Operational implementation; review dependencies before moving
+deploy/ansible/playbooks/backup.yml,keyholder-infra,Operational implementation; review dependencies before moving
+deploy/ansible/playbooks/bootstrap.yml,keyholder-infra,Operational implementation; review dependencies before moving
+deploy/ansible/playbooks/component-settings.yml,keyholder-infra,Operational implementation; review dependencies before moving
+deploy/ansible/playbooks/deploy-domestic.yml,keyholder-infra,Operational implementation; review dependencies before moving
+deploy/ansible/playbooks/deploy-foreign.yml,keyholder-infra,Operational implementation; review dependencies before moving
+deploy/ansible/playbooks/domestic-activate.yml,keyholder-infra,Operational implementation; review dependencies before moving
+deploy/ansible/playbooks/domestic-observer.yml,keyholder-infra,Operational implementation; review dependencies before moving
+deploy/ansible/playbooks/domestic.yml,keyholder-infra,Operational implementation; review dependencies before moving
+deploy/ansible/playbooks/download.yml,keyholder-infra,Operational implementation; review dependencies before moving
+deploy/ansible/playbooks/finish.yml,keyholder-infra,Operational implementation; review dependencies before moving
+deploy/ansible/playbooks/host-security.yml,keyholder-infra,Operational implementation; review dependencies before moving
+deploy/ansible/playbooks/recover.yml,keyholder-infra,Operational implementation; review dependencies before moving
+deploy/ansible/playbooks/rehearse.yml,keyholder-infra,Operational implementation; review dependencies before moving
+deploy/ansible/playbooks/repair-volume.yml,keyholder-infra,Operational implementation; review dependencies before moving
+deploy/ansible/playbooks/restore.yml,keyholder-infra,Operational implementation; review dependencies before moving
+deploy/ansible/playbooks/xray-restart.yml,keyholder-infra,Operational implementation; review dependencies before moving
+deploy/ansible/recover,keyholder-infra,Operational implementation; review dependencies before moving
+deploy/ansible/replacement.example.yml,keyholder-infra,Operational implementation; review dependencies before moving
+deploy/ansible/requirements.txt,keyholder-infra,Operational implementation; review dependencies before moving
+deploy/ansible/run,keyholder-infra,Operational implementation; review dependencies before moving
+deploy/ansible/tasks/activate-jobs.yml,keyholder-infra,Operational implementation; review dependencies before moving
+deploy/ansible/tasks/restore-volume.yml,keyholder-infra,Operational implementation; review dependencies before moving
+deploy/ansible/templates/image-override.json.j2,keyholder-infra,Operational implementation; review dependencies before moving
+deploy/cloudflare-subscription/runtime.test.mjs,Marzban-Keyholder,Move to integrations/cloudflare-subscription; retain runtime tests
+deploy/cloudflare-subscription/worker.mjs,Marzban-Keyholder,Move to integrations/cloudflare-subscription; retain runtime tests
+deploy/cloudflare-subscription/worker.test.mjs,Marzban-Keyholder,Move to integrations/cloudflare-subscription; retain runtime tests
+deploy/cloudflare-subscription/wrangler.toml,keyholder-infra,Deployment settings; keep private
+deploy/components.example.json,keyholder-infra,Operational implementation; review dependencies before moving
+deploy/compose.host.yml,keyholder-infra,Operational implementation; review dependencies before moving
+deploy/dnstt-client.example.json,keyholder-infra,Operational implementation; review dependencies before moving
+deploy/dnstt.env.example,keyholder-infra,Operational implementation; review dependencies before moving
+deploy/dnstt/dependency-updates.patch,keyholder-infra,Operational implementation; review dependencies before moving
+deploy/domestic/domestic-close.service,keyholder-infra,Operational implementation; review dependencies before moving
+deploy/domestic/domestic-guard.service,keyholder-infra,Operational implementation; review dependencies before moving
+deploy/domestic/domestic-guard.timer,keyholder-infra,Operational implementation; review dependencies before moving
+deploy/domestic/foreign-exit.service,keyholder-infra,Operational implementation; review dependencies before moving
+deploy/domestic/forward/client.service,keyholder-infra,Operational implementation; review dependencies before moving
+deploy/domestic/forward/server.service,keyholder-infra,Operational implementation; review dependencies before moving
+deploy/domestic/frp/backhaul-guard.service,keyholder-infra,Operational implementation; review dependencies before moving
+deploy/domestic/frp/backhaul-guard.timer,keyholder-infra,Operational implementation; review dependencies before moving
+deploy/domestic/frp/backhaul.cfg,keyholder-infra,Operational implementation; review dependencies before moving
+deploy/domestic/frp/client.service,keyholder-infra,Operational implementation; review dependencies before moving
+deploy/domestic/frp/client.toml.template,keyholder-infra,Operational implementation; review dependencies before moving
+deploy/domestic/frp/server.service,keyholder-infra,Operational implementation; review dependencies before moving
+deploy/domestic/frp/server.toml.template,keyholder-infra,Operational implementation; review dependencies before moving
+deploy/domestic/haproxy.cfg,keyholder-infra,Operational implementation; review dependencies before moving
+deploy/domestic/marzban-node.service,keyholder-infra,Operational implementation; review dependencies before moving
+deploy/domestic/rathole-client.service,keyholder-infra,Operational implementation; review dependencies before moving
+deploy/domestic/rathole-server.service,keyholder-infra,Operational implementation; review dependencies before moving
+deploy/domestic/readonly.sh,keyholder-infra,Operational implementation; review dependencies before moving
+deploy/domestic/rollback_core.py,keyholder-infra,Operational implementation; review dependencies before moving
+deploy/domestic/subscription-server.conf.template,keyholder-infra,Operational implementation; review dependencies before moving
+deploy/domestic/tls.service,keyholder-infra,Operational implementation; review dependencies before moving
+deploy/domestic/tls.timer,keyholder-infra,Operational implementation; review dependencies before moving
+deploy/management-bot.env.example,keyholder-infra,Operational implementation; review dependencies before moving
+deploy/monitor.env.example,keyholder-infra,Operational implementation; review dependencies before moving
+deploy/monitor.example.json,keyholder-infra,Operational implementation; review dependencies before moving
+deploy/nginx.conf.template,keyholder-infra,Operational implementation; review dependencies before moving
+deploy/recovery/capture.example.json,keyholder-infra,Operational implementation; review dependencies before moving
+deploy/recovery/keyholder-recovery,keyholder-infra,Operational implementation; review dependencies before moving
+deploy/recovery/restic.env.example,keyholder-infra,Operational implementation; review dependencies before moving
+deploy/recovery/storage.example.json,keyholder-infra,Operational implementation; review dependencies before moving
+deploy/restore-domestic,keyholder-infra,Operational implementation; review dependencies before moving
+deploy/restore-foreign,keyholder-infra,Operational implementation; review dependencies before moving
+deploy/site/index.html,keyholder-infra,Operational implementation; review dependencies before moving
+deploy/systemd/keyholder-dnstt-personal.service,keyholder-infra,Operational implementation; review dependencies before moving
+deploy/systemd/keyholder-dnstt.service,keyholder-infra,Operational implementation; review dependencies before moving
+deploy/systemd/keyholder-management-bot.service,keyholder-infra,Operational implementation; review dependencies before moving
+deploy/systemd/keyholder-monitor.service,keyholder-infra,Operational implementation; review dependencies before moving
+deploy/systemd/keyholder-monitor.timer,keyholder-infra,Operational implementation; review dependencies before moving
+deploy/systemd/keyholder-proxy-probe.service,keyholder-infra,Operational implementation; review dependencies before moving
+deploy/systemd/keyholder-proxy-probe.timer,keyholder-infra,Operational implementation; review dependencies before moving
+deploy/systemd/keyholder-recovery-maintenance.service,keyholder-infra,Operational implementation; review dependencies before moving
+deploy/systemd/keyholder-recovery-maintenance.timer,keyholder-infra,Operational implementation; review dependencies before moving
+deploy/systemd/keyholder-recovery.service,keyholder-infra,Operational implementation; review dependencies before moving
+deploy/systemd/keyholder-recovery.timer,keyholder-infra,Operational implementation; review dependencies before moving
+deploy/xray-restart.example.json,keyholder-infra,Operational implementation; review dependencies before moving
+docker-compose.yml,Marzban-Keyholder,Rewrite build/release/export references for repository boundaries
+docs/alerts.md,keyholder-infra,Operational implementation; review dependencies before moving
+docs/api.md,Marzban-Keyholder,Retain; review references during extraction
+docs/billing.md,Marzban-Keyholder,Retain; review references during extraction
+docs/configuration.md,Marzban-Keyholder,Retain; review references during extraction
+docs/development.md,Marzban-Keyholder,Retain; review references during extraction
+docs/disaster-recovery.md,keyholder-infra,Operational implementation; review dependencies before moving
+docs/domestic-node.md,keyholder-infra,Operational implementation; review dependencies before moving
+docs/getting-started.md,Marzban-Keyholder,Retain; review references during extraction
+docs/keyholder.1,keyholder-admin,Extract with independent package and client contract tests
+docs/networking.md,keyholder-infra,Operational implementation; review dependencies before moving
+docs/operations.md,keyholder-infra,Operational implementation; review dependencies before moving
+docs/xray-restart.md,keyholder-infra,Operational implementation; review dependencies before moving
+migrations/env.py,Marzban-Keyholder,Retain; review references during extraction
+migrations/script.py.mako,Marzban-Keyholder,Retain; review references during extraction
+migrations/versions/0001_initial.py,Marzban-Keyholder,Retain; review references during extraction
+migrations/versions/0002_profile_policies.py,Marzban-Keyholder,Retain; review references during extraction
+migrations/versions/0003_subscription_registry.py,Marzban-Keyholder,Retain; review references during extraction
+migrations/versions/0004_customer_contacts.py,Marzban-Keyholder,Retain; review references during extraction
+migrations/versions/0005_add_private_ledger_referrals_receipts_.py,Marzban-Keyholder,Retain; review references during extraction
+pyproject.toml,Marzban-Keyholder,Rewrite build/release/export references for repository boundaries
+scripts/__init__.py,Marzban-Keyholder,Retain; review references during extraction
+scripts/admin/README.md,keyholder-infra,Operational implementation; review dependencies before moving
+scripts/admin/__init__.py,keyholder-infra,Operational implementation; review dependencies before moving
+scripts/admin/cli.py,keyholder-admin,Extract with independent package and client contract tests
+scripts/admin/host.py,keyholder-infra,Operational implementation; review dependencies before moving
+scripts/admin/install_cli.py,keyholder-infra,Operational implementation; review dependencies before moving
+scripts/admin/worker.py,keyholder-infra,Operational implementation; review dependencies before moving
+scripts/backhaul_guard.py,keyholder-infra,Operational implementation; review dependencies before moving
+scripts/backhaul_probe.py,keyholder-infra,Operational implementation; review dependencies before moving
+scripts/backup_database.py,keyholder-infra,Operational implementation; review dependencies before moving
+scripts/billing_bot.py,keyholder-infra,Mixed ownership: extract generic handler to admin; keep operational adapter private
+scripts/bootstrap_host.py,keyholder-infra,Operational implementation; review dependencies before moving
+scripts/component_config.py,keyholder-infra,Operational implementation; review dependencies before moving
+scripts/deploy_pair.py,keyholder-infra,Operational implementation; review dependencies before moving
+scripts/domestic_config.py,keyholder-infra,Operational implementation; review dependencies before moving
+scripts/domestic_guard.py,keyholder-infra,Operational implementation; review dependencies before moving
+scripts/export_openapi.py,Marzban-Keyholder,Retain; review references during extraction
+scripts/export_source.py,keyholder-infra,Rewrite build/release/export references for repository boundaries
+scripts/forward_config.py,keyholder-infra,Operational implementation; review dependencies before moving
+scripts/gate_backup.py,keyholder-infra,Operational implementation; review dependencies before moving
+scripts/gate_snapshot.py,keyholder-infra,Operational implementation; review dependencies before moving
+scripts/gate_status.py,keyholder-infra,Operational implementation; review dependencies before moving
+scripts/management_bot.py,keyholder-infra,Mixed ownership: extract generic handler to admin; keep operational adapter private
+scripts/migrate_peers.py,keyholder-infra,Operational implementation; review dependencies before moving
+scripts/monitor.py,keyholder-infra,Operational implementation; review dependencies before moving
+scripts/proxy_probe.py,keyholder-infra,Operational implementation; review dependencies before moving
+scripts/recovery.py,keyholder-infra,Operational implementation; review dependencies before moving
+scripts/release_manifest.py,keyholder-infra,Operational implementation; review dependencies before moving
+scripts/render_panel_gate.py,keyholder-infra,Operational implementation; review dependencies before moving
+scripts/restore_domestic.py,keyholder-infra,Operational implementation; review dependencies before moving
+scripts/storage_budget.py,keyholder-infra,Operational implementation; review dependencies before moving
+scripts/tls.py,keyholder-infra,Operational implementation; review dependencies before moving
+scripts/transfer_node.py,keyholder-infra,Operational implementation; review dependencies before moving
+scripts/verify_recovery.py,keyholder-infra,Operational implementation; review dependencies before moving
+scripts/xray_restart.py,keyholder-infra,Operational implementation; review dependencies before moving
+src/keyholder/__init__.py,Marzban-Keyholder,Retain; review references during extraction
+src/keyholder/api/__init__.py,Marzban-Keyholder,Retain; review references during extraction
+src/keyholder/api/admin.py,Marzban-Keyholder,Retain; review references during extraction
+src/keyholder/api/billing.py,Marzban-Keyholder,Retain; review references during extraction
+src/keyholder/api/dependencies.py,Marzban-Keyholder,Retain; review references during extraction
+src/keyholder/api/public.py,Marzban-Keyholder,Retain; review references during extraction
+src/keyholder/api/storage.py,Marzban-Keyholder,Retain; review references during extraction
+src/keyholder/backends/__init__.py,Marzban-Keyholder,Retain; review references during extraction
+src/keyholder/backends/base.py,Marzban-Keyholder,Retain; review references during extraction
+src/keyholder/backends/marzban.py,Marzban-Keyholder,Retain; review references during extraction
+src/keyholder/backends/registry.py,Marzban-Keyholder,Retain; review references during extraction
+src/keyholder/backends/subscription.py,Marzban-Keyholder,Retain; review references during extraction
+src/keyholder/billing.py,Marzban-Keyholder,Retain; review references during extraction
+src/keyholder/billing_cli.py,keyholder-admin,Extract with independent package and client contract tests
+src/keyholder/billing_models.py,Marzban-Keyholder,Retain; review references during extraction
+src/keyholder/billing_operator.py,Marzban-Keyholder,Retain; review references during extraction
+src/keyholder/billing_schemas.py,Marzban-Keyholder,Retain; review references during extraction
+src/keyholder/cli.py,keyholder-admin,Extract with independent package and client contract tests
+src/keyholder/config.py,Marzban-Keyholder,Retain; review references during extraction
+src/keyholder/db.py,Marzban-Keyholder,Retain; review references during extraction
+src/keyholder/inbounds.py,Marzban-Keyholder,Retain; review references during extraction
+src/keyholder/main.py,Marzban-Keyholder,Retain; review references during extraction
+src/keyholder/models.py,Marzban-Keyholder,Retain; review references during extraction
+src/keyholder/object_storage.py,Marzban-Keyholder,Retain; review references during extraction
+src/keyholder/operator_output.py,keyholder-admin,Extract with independent package and client contract tests
+src/keyholder/personal.py,keyholder-infra,Operational implementation; review dependencies before moving
+src/keyholder/policies.py,Marzban-Keyholder,Retain; review references during extraction
+src/keyholder/profile_types.py,Marzban-Keyholder,Retain; review references during extraction
+src/keyholder/rate_limit.py,Marzban-Keyholder,Retain; review references during extraction
+src/keyholder/rendering/__init__.py,Marzban-Keyholder,Retain; review references during extraction
+src/keyholder/rendering/inbound_preview.py,Marzban-Keyholder,Retain; review references during extraction
+src/keyholder/rendering/information.py,Marzban-Keyholder,Retain; review references during extraction
+src/keyholder/rendering/profiles.py,Marzban-Keyholder,Retain; review references during extraction
+src/keyholder/rendering/renderers.py,Marzban-Keyholder,Retain; review references during extraction
+src/keyholder/schemas.py,Marzban-Keyholder,Retain; review references during extraction
+src/keyholder/security.py,Marzban-Keyholder,Retain; review references during extraction
+src/keyholder/storage.py,Marzban-Keyholder,Retain; review references during extraction
+src/keyholder/vault.py,Marzban-Keyholder,Retain; review references during extraction
+tests/__init__.py,Marzban-Keyholder,Review imports: move operational tests with implementation; retain core contracts
+tests/conftest.py,Marzban-Keyholder,Review imports: move operational tests with implementation; retain core contracts
+tests/contracts/api-v1.json,Marzban-Keyholder,Review imports: move operational tests with implementation; retain core contracts
+tests/contracts/subscription-v1.uri,Marzban-Keyholder,Review imports: move operational tests with implementation; retain core contracts
+tests/contracts/subscription-v1.xray.json,Marzban-Keyholder,Review imports: move operational tests with implementation; retain core contracts
+tests/support.py,Marzban-Keyholder,Review imports: move operational tests with implementation; retain core contracts
+tests/test_admin_cli.py,keyholder-admin,Extract with independent package and client contract tests
+tests/test_alert_policy.py,Marzban-Keyholder,Review imports: move operational tests with implementation; retain core contracts
+tests/test_api.py,Marzban-Keyholder,Review imports: move operational tests with implementation; retain core contracts
+tests/test_backends_portability.py,Marzban-Keyholder,Review imports: move operational tests with implementation; retain core contracts
+tests/test_backhaul_guard.py,Marzban-Keyholder,Review imports: move operational tests with implementation; retain core contracts
+tests/test_backup.py,Marzban-Keyholder,Review imports: move operational tests with implementation; retain core contracts
+tests/test_billing.py,Marzban-Keyholder,Review imports: move operational tests with implementation; retain core contracts
+tests/test_billing_interfaces.py,Marzban-Keyholder,Review imports: move operational tests with implementation; retain core contracts
+tests/test_cdn_ipv6.py,Marzban-Keyholder,Review imports: move operational tests with implementation; retain core contracts
+tests/test_component_config.py,Marzban-Keyholder,Review imports: move operational tests with implementation; retain core contracts
+tests/test_contracts.py,Marzban-Keyholder,Review imports: move operational tests with implementation; retain core contracts
+tests/test_deploy_pair.py,Marzban-Keyholder,Review imports: move operational tests with implementation; retain core contracts
+tests/test_deployment.py,Marzban-Keyholder,Review imports: move operational tests with implementation; retain core contracts
+tests/test_dnstt_management.py,Marzban-Keyholder,Review imports: move operational tests with implementation; retain core contracts
+tests/test_domestic_archive.py,Marzban-Keyholder,Review imports: move operational tests with implementation; retain core contracts
+tests/test_domestic_config.py,Marzban-Keyholder,Review imports: move operational tests with implementation; retain core contracts
+tests/test_domestic_guard.py,Marzban-Keyholder,Review imports: move operational tests with implementation; retain core contracts
+tests/test_forward_config.py,Marzban-Keyholder,Review imports: move operational tests with implementation; retain core contracts
+tests/test_inbound_defaults.py,Marzban-Keyholder,Review imports: move operational tests with implementation; retain core contracts
+tests/test_inbound_picker.py,keyholder-admin,Extract with independent package and client contract tests
+tests/test_inbound_preview.py,Marzban-Keyholder,Review imports: move operational tests with implementation; retain core contracts
+tests/test_management_bot.py,Marzban-Keyholder,Review imports: move operational tests with implementation; retain core contracts
+tests/test_marzban.py,Marzban-Keyholder,Review imports: move operational tests with implementation; retain core contracts
+tests/test_migrations.py,Marzban-Keyholder,Review imports: move operational tests with implementation; retain core contracts
+tests/test_monitor.py,Marzban-Keyholder,Review imports: move operational tests with implementation; retain core contracts
+tests/test_native_ech.py,Marzban-Keyholder,Review imports: move operational tests with implementation; retain core contracts
+tests/test_object_storage.py,Marzban-Keyholder,Review imports: move operational tests with implementation; retain core contracts
+tests/test_openapi.py,Marzban-Keyholder,Review imports: move operational tests with implementation; retain core contracts
+tests/test_operator_management.py,Marzban-Keyholder,Review imports: move operational tests with implementation; retain core contracts
+tests/test_operator_output.py,keyholder-admin,Extract with independent package and client contract tests
+tests/test_panel_gate.py,Marzban-Keyholder,Review imports: move operational tests with implementation; retain core contracts
+tests/test_personal.py,Marzban-Keyholder,Review imports: move operational tests with implementation; retain core contracts
+tests/test_profile_authority.py,Marzban-Keyholder,Review imports: move operational tests with implementation; retain core contracts
+tests/test_protocol_expansion.py,Marzban-Keyholder,Review imports: move operational tests with implementation; retain core contracts
+tests/test_proxy_probe.py,Marzban-Keyholder,Review imports: move operational tests with implementation; retain core contracts
+tests/test_recovery.py,Marzban-Keyholder,Review imports: move operational tests with implementation; retain core contracts
+tests/test_registration.py,Marzban-Keyholder,Review imports: move operational tests with implementation; retain core contracts
+tests/test_release_manifest.py,Marzban-Keyholder,Review imports: move operational tests with implementation; retain core contracts
+tests/test_release_tools.py,Marzban-Keyholder,Review imports: move operational tests with implementation; retain core contracts
+tests/test_remote_monitor.py,Marzban-Keyholder,Review imports: move operational tests with implementation; retain core contracts
+tests/test_rendering.py,Marzban-Keyholder,Review imports: move operational tests with implementation; retain core contracts
+tests/test_runtime_settings.py,Marzban-Keyholder,Review imports: move operational tests with implementation; retain core contracts
+tests/test_security.py,Marzban-Keyholder,Review imports: move operational tests with implementation; retain core contracts
+tests/test_server_cli_install.py,Marzban-Keyholder,Review imports: move operational tests with implementation; retain core contracts
+tests/test_storage.py,Marzban-Keyholder,Review imports: move operational tests with implementation; retain core contracts
+tests/test_storage_budget.py,Marzban-Keyholder,Review imports: move operational tests with implementation; retain core contracts
+tests/test_streaming_cdn.py,Marzban-Keyholder,Review imports: move operational tests with implementation; retain core contracts
+tests/test_subscription_information.py,Marzban-Keyholder,Review imports: move operational tests with implementation; retain core contracts
+tests/test_tls.py,Marzban-Keyholder,Review imports: move operational tests with implementation; retain core contracts
+tests/test_verify_recovery.py,Marzban-Keyholder,Review imports: move operational tests with implementation; retain core contracts
+tests/test_xray_restart.py,Marzban-Keyholder,Review imports: move operational tests with implementation; retain core contracts
+uv.lock,Marzban-Keyholder,Retain; review references during extraction

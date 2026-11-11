@@ -1,0 +1,40 @@
+---
+- name: Validate repository fields without exposing their values
+  ansible.builtin.set_fact:
+    keyholder_repository_errors: >-
+      {{
+        ([] if (recovery_repository | default(none) is string
+                and recovery_repository | length > 8
+                and 'CHANGE_ME' not in recovery_repository
+                and recovery_repository is not search('[\r\n]'))
+            else ['recovery_repository'])
+        + ([] if (recovery_repository_password | default(none) is string
+                  and recovery_repository_password | length > 0
+                  and 'CHANGE_ME' not in recovery_repository_password
+                  and recovery_repository_password is not search('[\r\n]'))
+              else ['recovery_repository_password'])
+        + ([] if recovery_repository_environment | default(none) is mapping
+              else ['recovery_repository_environment'])
+      }}
+  no_log: true
+- name: Validate backend environment entries without exposing credentials
+  ansible.builtin.set_fact:
+    keyholder_repository_errors: '{{ (keyholder_repository_errors + ["recovery_repository_environment"]) | unique | list }}'
+  loop: '{{ (recovery_repository_environment if recovery_repository_environment | default(none) is mapping else {}) | dict2items }}'
+  when: >-
+    not (item.key is string
+         and item.key is match('^[A-Z][A-Z0-9_]*$')
+         and item.key not in ['RESTIC_REPOSITORY', 'RESTIC_PASSWORD_FILE', 'RESTIC_PASSWORD', 'RESTIC_PASSWORD_COMMAND']
+         and item.value is string and item.value | length > 0
+         and item.value is not search('[\r\n]')
+         and 'CHANGE_ME' not in item.value)
+  no_log: true
+- name: Report invalid repository configuration field names only
+  ansible.builtin.assert:
+    that:
+      - keyholder_repository_errors | length == 0
+    fail_msg: >-
+      Fill or correct these fields in .private/secrets.yml: {{ keyholder_repository_errors | join(', ') }}.
+      Use the existing repository password; do not create a new repository or change its password.
+      Placeholder, empty and multiline values are rejected. Credential values are never printed.
+    quiet: true

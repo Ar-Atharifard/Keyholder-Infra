@@ -1,0 +1,83 @@
+- name: Ensure native isolated Python support
+  ansible.builtin.apt:
+    name: [python3, python3-venv]
+    state: present
+- name: Create the complete operations package environment
+  ansible.builtin.command:
+    argv: [/usr/bin/python3, -m, venv, /opt/keyholder-admin]
+    creates: /opt/keyholder-admin/bin/python
+- name: Install complete packages offline with artifact hash enforcement
+  ansible.builtin.command:
+    argv: [/opt/keyholder-admin/bin/python, -m, pip, install, --force-reinstall, --no-index, --require-hashes, -r, /opt/keyholder/releases/operations/requirements.txt]
+  changed_when: true
+- name: Verify all operations package dependencies
+  ansible.builtin.command:
+    argv: [/opt/keyholder-admin/bin/python, -m, pip, check]
+  changed_when: false
+- name: Install the shared package launchers without restarting services
+  ansible.builtin.command:
+    argv:
+    - /opt/keyholder-admin/bin/python
+    - -c
+    - from pathlib import Path; from scripts.admin.install_cli import write_launchers; write_launchers(Path('/opt/keyholder-admin'), Path('/usr/local'))
+  changed_when: true
+- name: Detect the core dispatcher contract without changing the application
+  ansible.builtin.command:
+    argv: [docker, exec, keyholder-api-1, /app/.venv/bin/python, -c, "import importlib.util; print(int(importlib.util.find_spec('keyholder.admin_operations') is not None))"]
+  register: operations_core_contract
+  changed_when: false
+  failed_when: false
+  no_log: true
+- name: Select the temporary compatibility bridge for a running legacy core
+  ansible.builtin.command:
+    argv: [/usr/bin/python3, '-']
+    stdin: |
+      import json, os, tempfile
+      from pathlib import Path
+      path = Path('/usr/local/lib/keyholder-admin/host.json')
+      assert not path.is_symlink()
+      data = json.loads(path.read_text()) if path.exists() else {}
+      legacy = {{ (operations_core_contract.stdout | trim == '0') | ternary('True', 'False') }}
+      if data.get('legacy_worker') != legacy:
+          data['legacy_worker'] = legacy
+          fd, name = tempfile.mkstemp(dir=path.parent)
+          with os.fdopen(fd, 'w') as stream:
+              json.dump(data, stream, indent=2)
+          os.replace(name, path)
+          print('changed')
+  changed_when: "'changed' in operations_bridge.stdout"
+  register: operations_bridge
+  when: operations_core_contract.rc == 0
+  no_log: true
+- name: Capture the pinned operations artifacts in future backups
+  ansible.builtin.command:
+    argv: [/usr/bin/python3, '-']
+    stdin: |
+      import json, os, tempfile
+      from pathlib import Path
+      path = Path('/etc/keyholder/recovery.json')
+      if path.exists():
+          assert not path.is_symlink()
+          data = json.loads(path.read_text())
+          artifacts = Path('/opt/keyholder/releases/operations')
+          trees = data.setdefault('trees', {})
+          changed = False
+          if not any(artifacts.is_relative_to(Path(source)) for source in trees.values()):
+              trees['rootfs/opt/keyholder/releases/operations'] = str(artifacts)
+              changed = True
+          host = Path('/usr/local/lib/keyholder-admin/host.json')
+          if host.exists() and not any(host.is_relative_to(Path(source)) for source in trees.values()):
+              files = data.setdefault('files', {})
+              name = 'rootfs/usr/local/lib/keyholder-admin/host.json'
+              if files.get(name) != str(host):
+                  files[name] = str(host)
+                  changed = True
+          if changed:
+              fd, name = tempfile.mkstemp(dir=path.parent)
+              with os.fdopen(fd, 'w') as stream:
+                  json.dump(data, stream, indent=2)
+              os.replace(name, path)
+              print('changed')
+  register: operations_capture
+  changed_when: "'changed' in operations_capture.stdout"
+  no_log: true

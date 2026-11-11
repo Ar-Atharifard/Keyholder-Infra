@@ -1,0 +1,27 @@
+- name: Validate configured public address families before changing either host
+  ansible.builtin.command:
+    argv: ['{{ ansible_playbook_python }}', '-']
+    stdin: |
+      import ipaddress, json
+      hosts = json.loads({{ network_addresses | to_json | to_json }})
+      for host in hosts:
+          for name, family in [('ipv4', 4), ('previous_ipv4', 4), ('ipv6', 6), ('previous_ipv6', 6)]:
+              value = host[name]
+              if not value and family == 6:
+                  continue
+              address = ipaddress.ip_address(value)
+              assert address.version == family, 'Incorrect address family in inventory'
+              assert not (address.is_unspecified or address.is_loopback or address.is_link_local), 'Use assigned public addresses, not placeholders or local interfaces'
+  vars:
+    network_addresses:
+    - ipv4: '{{ hostvars["replacement-foreign"].ansible_host }}'
+      previous_ipv4: '{{ hostvars["replacement-foreign"].previous_ipv4 }}'
+      ipv6: '{{ hostvars["replacement-foreign"].public_ipv6 | default("", true) }}'
+      previous_ipv6: '{{ hostvars["replacement-foreign"].previous_ipv6 | default("", true) }}'
+    - ipv4: '{{ hostvars["replacement-domestic"].ansible_host }}'
+      previous_ipv4: '{{ hostvars["replacement-domestic"].previous_ipv4 }}'
+      ipv6: '{{ hostvars["replacement-domestic"].public_ipv6 | default("", true) }}'
+      previous_ipv6: '{{ hostvars["replacement-domestic"].previous_ipv6 | default("", true) }}'
+  delegate_to: localhost
+  become: false
+  changed_when: false

@@ -1,0 +1,31 @@
+#!/bin/sh
+# Create local operator configuration only. Never contact or modify a target.
+set -eu
+umask 077
+root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+if [ -L "$root/.private" ]; then
+    echo 'Refusing a symlinked private configuration directory.' >&2
+    exit 1
+fi
+mkdir -p "$root/.private"
+chmod 700 "$root/.private"
+copy_example() {
+    source=$1
+    destination=$2
+    if [ -L "$destination" ]; then
+        echo 'Refusing a symlinked configuration file.' >&2
+        exit 1
+    fi
+    if [ ! -e "$destination" ]; then
+        (set -C; cat "$source" > "$destination")
+        chmod 600 "$destination"
+    fi
+}
+for name in inventory vm deployment secrets; do
+    copy_example "$root/deploy/ansible/config/$name.example.yml" "$root/.private/$name.yml"
+done
+printf '%s\n' 'Private configuration ready; existing files were kept.' \
+    'Edit .private/inventory.yml (VPSes) or .private/vm.yml (VM), deployment.yml and secrets.yml.' \
+    'Run ./deploy/rehearse for the VM, or ./deploy/restore-foreign then ./deploy/restore-domestic.' \
+    'No deployment prompts or configure-b2 command are required.' \
+    'Read deploy/ansible/QUICKSTART.md before restoring.'

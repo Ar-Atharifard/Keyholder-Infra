@@ -1,0 +1,218 @@
+- name: Verify the restored foreign VPS before peer cutover
+  hosts: recovery_targets
+  become: true
+  any_errors_fatal: true
+  gather_facts: false
+  vars_files:
+  - '{{ deployment_config | default(playbook_dir ~ ''/../../../.private/deployment.yml'') }}'
+  - '{{ deployment_secrets | default(playbook_dir ~ ''/../../../.private/secrets.yml'') }}'
+  vars:
+    ansible_user: khadmin
+    ansible_port: 2222
+  tasks:
+  - name: Require approved foreign-only handover
+    ansible.builtin.assert:
+      that:
+      - deployment_old_foreign_stopped | bool
+      - deployment_cutover_approved | bool
+      - not (deployment_old_domestic_stopped | bool)
+      - groups["recovery_targets"] | length == 1
+      - groups["domestic_targets"] | length == 1
+      - ansible_play_hosts_all | length == 1
+      - ansible_limit | default('') == ''
+      fail_msg: Stop old foreign writers and approve cutover; keep the existing domestic node running. Do not use --limit.
+  - name: Load shared defaults and validate the configured network
+    ansible.builtin.import_role:
+      name: ../roles/keyholder
+      tasks_from: network
+      public: true
+  - name: Validate restored foreign API
+    ansible.builtin.uri:
+      url: http://127.0.0.1:18000/health
+      use_proxy: false
+      status_code: 200
+  - name: Ensure complete operations packages exist for legacy restores
+    ansible.builtin.import_role:
+      name: ../roles/keyholder
+      tasks_from: operations-packages
+      public: true
+  - name: Prepare the dedicated observer connection before authorizing it
+    ansible.builtin.import_role:
+      name: ../roles/keyholder
+      tasks_from: observer-client
+      public: true
+
+- name: Update peer addresses on the existing domestic VPS
+  hosts: domestic_targets
+  become: true
+  any_errors_fatal: true
+  gather_facts: false
+  vars_files:
+  - '{{ deployment_config | default(playbook_dir ~ ''/../../../.private/deployment.yml'') }}'
+  - '{{ deployment_secrets | default(playbook_dir ~ ''/../../../.private/secrets.yml'') }}'
+  vars:
+    ansible_user: khadmin
+    ansible_port: 2222
+    cutover_backup: /var/lib/keyholder-recovery/foreign-cutover-backup
+    cutover_files:
+    - /etc/haproxy/haproxy.cfg
+    - /etc/keyholder-forward/client.json
+    - /etc/keyholder-rathole/server.toml
+    - /etc/keyholder-frp/server.toml
+    - /var/lib/keyholder-observer/.ssh/authorized_keys
+  tasks:
+  - name: Require the unchanged domestic host and approved scope
+    ansible.builtin.assert:
+      that:
+      - deployment_old_foreign_stopped | bool
+      - deployment_cutover_approved | bool
+      - not (deployment_old_domestic_stopped | bool)
+      - groups["recovery_targets"] | length == 1
+      - groups["domestic_targets"] | length == 1
+      - ansible_play_hosts_all | length == 1
+      - ansible_limit | default('') == ''
+      - ansible_host == previous_ipv4
+      - (not (public_ipv6 | default("", true))) or (public_ipv6 == previous_ipv6 | default("", true))
+      - bootstrap_ssh_host_key is match('^ssh-ed25519 [A-Za-z0-9+/=]+( .*)?$')
+      - "'CHANGE_ME' not in bootstrap_ssh_host_key"
+      fail_msg: This operation requires the verified existing domestic host, unchanged addresses and an approved foreign-only cutover.
+  - name: Validate address families and load shared network defaults
+    ansible.builtin.import_role:
+      name: ../roles/keyholder
+      tasks_from: network
+      public: true
+  - name: Pin the verified domestic host identity before connecting
+    ansible.builtin.known_hosts:
+      path: '{{ deployment_known_hosts_file }}'
+      name: '[{{ ansible_host }}]:2222'
+      key: '[{{ ansible_host }}]:2222 {{ bootstrap_ssh_host_key }}'
+      hash_host: true
+    delegate_to: localhost
+    become: false
+  - name: Create private maintenance directories
+    ansible.builtin.file:
+      path: '{{ item }}'
+      state: directory
+      owner: root
+      group: root
+      mode: '0700'
+    loop:
+    - /var/lib/keyholder-recovery
+    - /usr/local/lib/keyholder-recovery
+  - name: Keep old firewall rules and allow the replacement foreign peer
+    ansible.builtin.command:
+      argv:
+      - ufw
+      - allow
+      - proto
+      - tcp
+      - from
+      - '{{ hostvars["replacement-foreign"].ansible_host }}'
+      - to
+      - any
+      - port
+      - '{{ item | string }}'
+    loop: [62050, 62051, 24430]
+    changed_when: true
+  - name: Inspect peer files and preserve original rollback copies
+    ansible.builtin.stat:
+      path: '{{ item }}'
+    loop: '{{ cutover_files }}'
+    register: peer_files
+  - name: Create private rollback directories
+    ansible.builtin.file:
+      path: '{{ cutover_backup }}{{ item.item | dirname }}'
+      state: directory
+      owner: root
+      group: root
+      mode: '0700'
+    loop: '{{ peer_files.results }}'
+    when: item.stat.isreg | default(false)
+  - name: Preserve original peer configuration without overwriting rollback files
+    ansible.builtin.copy:
+      src: '{{ item.item }}'
+      dest: '{{ cutover_backup }}{{ item.item }}'
+      remote_src: true
+      force: false
+      owner: '{{ item.stat.uid }}'
+      group: '{{ item.stat.gid }}'
+      mode: '{{ item.stat.mode }}'
+    loop: '{{ peer_files.results }}'
+    when: item.stat.isreg | default(false)
+    no_log: true
+  - name: Install the reviewed address mapper
+    ansible.builtin.copy:
+      src: '{{ playbook_dir }}/../../../scripts/migrate_peers.py'
+      dest: /usr/local/lib/keyholder-recovery/migrate_peers.py
+      mode: '0700'
+  - name: Write reviewed local and foreign address changes
+    ansible.builtin.copy:
+      dest: /var/lib/keyholder-recovery/foreign-peer-map.json
+      mode: '0600'
+      content: '{{ recovery_address_map | combine(recovery_peer_address_map) | to_nice_json }}'
+  - name: Map existing endpoints without reinstalling or restarting the node
+    ansible.builtin.command:
+      argv: '{{ ["/usr/bin/python3", "/usr/local/lib/keyholder-recovery/migrate_peers.py", "--role", "domestic", "--mapping", "/var/lib/keyholder-recovery/foreign-peer-map.json"] + ([] if replacement_domestic_ipv6 else ["--ipv4-only"]) }}'
+    changed_when: true
+    no_log: true
+  - name: Authorize only the actual replacement observer key and source IP
+    ansible.builtin.copy:
+      dest: /var/lib/keyholder-observer/.ssh/authorized_keys
+      owner: root
+      group: root
+      mode: '0644'
+      content: |
+        restrict,from="{{ hostvars['replacement-foreign'].ansible_host }}",command="/usr/local/libexec/keyholder-gate-readonly" {{ hostvars['replacement-foreign'].observer_key.content | b64decode | trim }}
+    no_log: true
+  - name: Preserve administrator SSH access and permit the restricted observer
+    ansible.builtin.import_role:
+      name: ../roles/keyholder
+      tasks_from: observer-access
+      public: true
+  - name: Validate the existing gateway before reloading it
+    ansible.builtin.command:
+      argv: [/usr/sbin/haproxy, -c, -f, /etc/haproxy/haproxy.cfg]
+    changed_when: false
+  - name: Read gateway state without bypassing its heartbeat guard
+    ansible.builtin.service_facts:
+  - name: Reload gateway peer rules gracefully
+    ansible.builtin.systemd_service:
+      name: haproxy
+      state: reloaded
+    when: ansible_facts.services['haproxy.service'].state == 'running'
+  - name: Reconnect only the outbound REALITY backhaul
+    ansible.builtin.systemd_service:
+      name: keyholder-forward-client
+      state: restarted
+    when: peer_files.results[1].stat.isreg | default(false)
+
+  - name: Wait for the heartbeat guard to reopen customer access
+    ansible.builtin.wait_for:
+      host: 127.0.0.1
+      port: 443
+      timeout: 360
+
+  - name: Verify the configured domestic IPv6 listener
+    ansible.builtin.wait_for:
+      host: '{{ replacement_domestic_ipv6 }}'
+      port: 443
+      timeout: 60
+    when: replacement_domestic_ipv6 | length > 0
+
+- name: Accept the existing domestic and replacement foreign pair
+  hosts: recovery_targets
+  become: true
+  any_errors_fatal: true
+  gather_facts: false
+  vars_files:
+  - '{{ deployment_config | default(playbook_dir ~ ''/../../../.private/deployment.yml'') }}'
+  - '{{ deployment_secrets | default(playbook_dir ~ ''/../../../.private/secrets.yml'') }}'
+  vars:
+    ansible_user: khadmin
+    ansible_port: 2222
+  tasks:
+  - name: Run the existing acceptance gates before enabling jobs
+    ansible.builtin.import_role:
+      name: ../roles/keyholder
+      tasks_from: stages/accept-pair
+      public: true

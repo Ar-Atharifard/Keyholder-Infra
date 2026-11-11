@@ -1,0 +1,62 @@
+- name: Guard operational handover after cutover
+  ansible.builtin.assert:
+    that:
+    - recovery_old_writers_stopped | default(false) | bool
+    - recovery_cutover_validated | default(false) | bool
+    fail_msg: Stop old bots/timers and validate cutover before activating new jobs.
+  when: recovery_activate_jobs | default(false) | bool
+- name: Check for restored authenticated proxy monitoring
+  ansible.builtin.stat:
+    path: /etc/systemd/system/keyholder-proxy-probe.timer
+  register: recovery_proxy_probe
+- name: Detect restored public certificate renewal
+  ansible.builtin.stat:
+    path: /etc/systemd/system/keyholder-tls.timer
+  register: recovery_tls_timer
+- name: Validate all operational prerequisites before enabling any job
+  ansible.builtin.script:
+    cmd: '{{ playbook_dir }}/../../../scripts/operations_check.py prerequisites'
+    executable: /usr/bin/python3
+  changed_when: false
+  when: recovery_activate_jobs | default(false) | bool
+- name: Enable restored proxy probes on the selected production host
+  ansible.builtin.systemd_service:
+    name: keyholder-proxy-probe.timer
+    enabled: true
+    state: started
+  when:
+  - recovery_activate_jobs | default(false) | bool
+  - recovery_proxy_probe.stat.exists
+- name: Enable jobs only on the selected production host
+  ansible.builtin.systemd_service:
+    name: '{{ item }}'
+    enabled: true
+    state: started
+  loop:
+  - keyholder-management-bot.service
+  - keyholder-monitor.timer
+  - keyholder-recovery.timer
+  - keyholder-recovery-maintenance.timer
+  when: recovery_activate_jobs | default(false) | bool
+- name: Enable certificate renewal on the selected production host
+  ansible.builtin.systemd_service:
+    name: keyholder-tls.timer
+    enabled: true
+    state: started
+  when:
+  - recovery_activate_jobs | default(false) | bool
+  - recovery_tls_timer.stat.exists
+- name: Detect optional captured Xray restart configuration
+  ansible.builtin.stat:
+    path: /etc/keyholder/xray-restart.json
+  register: recovery_xray_restart
+- name: Restore optional Xray scheduler state only after production handover
+  ansible.builtin.command:
+    argv:
+    - /usr/bin/python3
+    - /usr/local/lib/keyholder-admin/xray_restart.py
+    - apply
+  changed_when: true
+  when:
+  - recovery_activate_jobs | default(false) | bool
+  - recovery_xray_restart.stat.exists

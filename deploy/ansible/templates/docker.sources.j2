@@ -1,0 +1,6 @@
+Types: deb
+URIs: https://download.docker.com/linux/{{ keyholder_platform.docker_distribution }}
+Suites: {{ keyholder_platform.docker_codename }}
+Components: {{ keyholder_docker_channel | default('stable') }}
+Architectures: {{ keyholder_docker_arch }}
+Signed-By: /etc/apt/keyrings/docker.asc

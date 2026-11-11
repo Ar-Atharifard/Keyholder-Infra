@@ -1,0 +1,277 @@
+.TH KEYHOLDER 1 "October 2026" "Keyholder 0.2.0" "Operator Commands"
+.SH NAME
+keyholder \- securely administer Keyholder and its configured subscription backend
+.SH SYNOPSIS
+.B keyholder
+.RI [ global-options ]
+.I resource action
+.RI [ action-options ]
+.br
+.B keyholder help
+.RI [ resource " " action ]
+.SH DESCRIPTION
+.B keyholder
+is the supported operator interface for Keyholder. By default it sends a small JSON
+request through an SSH alias to the root-owned host dispatcher. Administrator API
+credentials remain on the server. Secret subscription and panel URLs are printed only
+to an interactive terminal or written to a newly created mode-0600 file.
+.PP
+Marzban is the default upstream backend. Customer identity, stable public subscription
+tokens and optional rendering policy belong to Keyholder; quota, expiry, status,
+traffic counters, credentials and inbound selection belong to the upstream backend.
+.SH GLOBAL OPTIONS
+.TP
+.BR \-\-host " " ALIAS
+SSH alias for administration. The default is keyholder-server or the configured value.
+.TP
+.BR \-\-backend " " ID
+Backend namespace. The default is marzban-default.
+.TP
+.B \-\-local
+Run the dispatcher locally. This is restricted to root on the VPS and cannot open the panel tunnel.
+.TP
+.B \-\-json
+Return machine-readable JSON for nonsecret results.
+.TP
+.B \-\-version
+Print the installed version.
+.TP
+.BR \-h , " " \-\-help
+Show command help.
+.SH COMMANDS
+.TP
+.B help [RESOURCE [ACTION]]
+Show the resource list, one resource's actions, or detailed action help.
+.TP
+.B config init [--output FILE]
+Create a new private environment template. Existing files are never overwritten.
+.TP
+.BR "system status" ", " "system health" ", " "system doctor"
+Inspect containers and revision; check application health; or audit migrations, vault,
+mappings, stable links and upstream inventory.
+.TP
+.B system metrics
+Show live RAM, swap, disk, load, uptime and network counters with the latest sampled CPU usage.
+.TP
+.B system backup
+Create a root-only recovery set containing Keyholder data, required secret configuration,
+configured ingress files and consistent SQLite snapshots.
+.TP
+.BR "backend list" ", " "backend register"
+List backend registrations or register the backend supplied by deployment configuration.
+.TP
+.BR "upstream users" ", " "upstream inbounds"
+List upstream users or available inbound tags without returning credentials.
+.TP
+.B upstream sync
+Create missing Keyholder registrations for active upstream users. Existing canonical
+registrations and URLs are preserved.
+.TP
+.B upstream reconcile --confirm
+Repair legacy duplicate registrations. This is a recovery operation and can rotate links.
+.TP
+.B user create USERNAME --quota-gb GB --days DAYS [--inbounds N,N,...|all|default] [identity options] [--save-link FILE]
+Create a Marzban user and its canonical Keyholder registration. A zero quota means
+unlimited; zero days means no expiry. Identity options are --name, --telegram and --phone.
+Protocols are inferred from selected inbounds. Omitted --inbounds uses default.
+Legacy --protocols/--inbound-tags remain supported; do not combine with --inbounds.
+.TP
+.B user attach USERNAME [--name NAME] [--telegram ID] [--phone NUMBER] [--profiles KIND...] [--save-link FILE]
+Attach an existing active upstream user. The operation is idempotent and returns the
+same canonical URL when the mapping already exists.
+.TP
+.B user update USERNAME [--quota-gb GB] [--days DAYS] [--status active|disabled]
+Change upstream plan fields. Expiry is calculated from the time of the update and traffic
+is not reset.
+.TP
+.B user inbounds USERNAME --protocol PROTOCOL --tags [TAG...]
+Replace only one protocol's upstream inbound selection. An empty tag list disables that
+protocol while preserving credentials and other selections.
+.TP
+.B user inbounds [USERNAME] [--select N,N,...|all|default] [--confirm]
+Open the numbered picker. Selected entries have an x. Enter a comma-separated replacement
+selection, review it and confirm. Without a terminal, omit --select to read the list;
+mutations require --confirm. A stale catalog or selection is rejected.
+Omit USERNAME to list available numbered inbounds with defaults marked.
+Each inbound lists its generated connection profiles; totals are shown before confirmation.
+ECH alternatives follow the same deployment rules as subscription delivery.
+The usage-information row is excluded. Dynamic templates may have no preview.
+The global/default catalog uses ordinary-user rules; account exceptions require USERNAME.
+.TP
+.B user defaults [--select N,N,...|all] [--confirm]
+View or replace initial inbounds for future CLI/bot users of the selected backend.
+Stored in the database; existing users and panel-created users are unchanged.
+Numbers refer to the current catalog. All selects current enabled public host entries.
+.TP
+.BR "user usage USERNAME" ", " "user reset-usage USERNAME --confirm"
+Read plan and traffic state, or explicitly reset used traffic.
+.TP
+.B personal dnstt --save-link FILE
+Export the owner-only DNSTT profile and helper metadata from a private host file.
+Independent of Marzban users; the desktop helper must run separately.
+.TP
+.B personal masque [--binary PATH] [--state DIRECTORY] [--port 1819] [--ipv6] [--no-fragment] [--scan MODE] [--fresh] [--register] [--register-proxy URL]
+Run a verified Aether binary on this workstation as a loopback-only SOCKS proxy.
+Uses MASQUE over HTTP/2 with fragmentation; Ctrl+C stops it. Does not set the system
+proxy or TUN. Identity keys stay in the private state directory. Independent of
+Marzban accounting, destination restrictions and customer subscriptions.
+Scan modes: turbo, balanced (default), thorough, stealth, ironclad.
+--fresh scans instead of reusing a saved endpoint. --register registers keys and
+exits without a tunnel; --register-proxy accepts a credential-free loopback proxy
+for that registration only. Subsequent tunnel runs do not use that proxy.
+
+.TP
+.B customer list [--limit N] [--offset N] [--history] [--brief] [--search TEXT]
+List canonical customers without bearer tokens. History includes revoked registrations.
+Use --brief for only username and private name; --search matches either field.
+.TP
+.B customer update SELECTOR [--name NAME] [--telegram ID|--clear-telegram] [--phone NUMBER|--clear-phone]
+Update private Keyholder identity fields. Phone and Telegram values are nullable and unique.
+.TP
+.BR "customer show SELECTOR" ", " "customer check SELECTOR"
+Show a customer mapping, or validate its upstream profiles and rendered subscription.
+Selectors accept exact private names as well as usernames. Quote names with spaces;
+duplicate names require the username or customer ID.
+.TP
+.B customer link SELECTOR [--info] [--save-link FILE]
+Retrieve the existing stable subscription URL. The info option selects the human-readable
+usage URL without changing the customer token.
+.TP
+.B customer configs SELECTOR
+List published configurations without credentials; excludes usage labels.
+.TP
+.B customer config SELECTOR CONFIG_ID [--save-link FILE]
+Retrieve one exact published configuration URI. A unique profile kind is also accepted.
+Requires an interactive terminal or an exclusive private output file.
+.TP
+.BR "customer enable SELECTOR" ", " "customer disable SELECTOR"
+Resume or pause Keyholder subscription delivery. This does not disable already imported
+upstream credentials.
+.TP
+.B customer rename SELECTOR NAME
+Change Keyholder's private display name without changing the upstream username.
+.TP
+.B customer remap SELECTOR USERNAME
+Map the same customer and stable URL to a replacement upstream username.
+.TP
+.B customer profiles SELECTOR KIND...
+Set a customer rendering override. Omit overrides in normal Marzban-authoritative operation.
+.TP
+.B customer revoke SELECTOR --confirm
+Permanently revoke the Keyholder registration.
+.TP
+.B customer rotate-token SELECTOR --confirm [--save-link FILE]
+Replace the bearer token. The previous subscription URL immediately stops working.
+.TP
+.B panel open [--port PORT] [--no-browser]
+Open an SSH tunnel from 127.0.0.1:PORT to the loopback-only Marzban panel. Keep the
+terminal open while using the panel.
+.TP
+.B panel url [--save-link FILE]
+Read the prepared legacy private bookmark. The SSH tunnel is the preferred panel path.
+.TP
+.BR "monitor status" ", " "monitor run"
+Read the last monitor result or run checks immediately without sending notifications.
+.TP
+.B monitor controls
+List notification rules, active incidents, acknowledgements and silences.
+.TP
+.B monitor ack KEY | monitor unack KEY
+Acknowledge or unacknowledge the current alert occurrence and threshold.
+.TP
+.B monitor silence KEY [--hours HOURS] | monitor unsilence KEY
+Temporarily mute one exact alert key, for at most 168 hours (default 24).
+.TP
+.B monitor rule-disable RULE --confirm | monitor rule-enable RULE
+Disable or enable notifications for one rule. Checks and health remain active.
+.TP
+.BR "alert-bot configure" ", " "alert-bot status" ", " "alert-bot test"
+Interactively configure, inspect and test the dedicated Telegram alert bot.
+.TP
+.BR "heartbeat configure" ", " "heartbeat test"
+Interactively configure and test an external Better Stack heartbeat for total-host outages.
+.TP
+.BR "management-bot configure" ", " "management-bot status" ", " "management-bot test"
+Configure the allowlisted Telegram management bot, inspect its unit state, or send a test.
+In its allowlisted private chat, /link SELECTOR returns the subscription URL;
+/configs SELECTOR lists configuration IDs; /config SELECTOR CONFIG_ID returns one URI.
+.SH SELECTORS
+Customer operations accept a customer UUID, exact upstream username, Telegram handle or
+numeric ID, or phone number. Use the UUID when a human identifier could be ambiguous.
+.SH PUBLIC SUBSCRIPTION TLS
+.TP
+.B keyholder tls configure HOST --email EMAIL
+Privately configure a scoped Cloudflare DNS token and start public certificate issuance.
+.TP
+.B keyholder tls status | issue
+Inspect certificate expiry and renewal status, or retry issuance/renewal.
+.PP
+TLS commands do not change DNS. See docs/domestic-node.md for domestic routing and recovery.
+.SH FILES
+.TP
+.B $KEYHOLDER_ADMIN_CONFIG
+Optional workstation JSON configuration. A checkout defaults to .private/admin.json.
+.TP
+.B /usr/local/lib/keyholder-admin/host.py
+Default root-owned server dispatcher.
+.TP
+.B /etc/keyholder/monitor.env
+Root-only alert and heartbeat secrets.
+.TP
+.B /etc/keyholder/management-bot.env
+Root-only management bot token and administrator ID.
+.SH EXIT STATUS
+Zero means success. One means an operation or health check failed. Two is used by the
+monitor for execution/configuration failure. Interrupted panel tunnels return 130.
+.SH SECURITY
+Subscription URLs are bearer credentials. Prefer --save-link to a private file and never
+place them in logs, shell history, chat, tickets or monitoring URLs. Bot tokens are entered
+interactively without terminal echo. Destructive and link-breaking commands require --confirm.
+.SH EXAMPLES
+.nf
+keyholder system doctor
+keyholder user create customer_001 --name "Alice Example" \
+  --quota-gb 20 --days 30 --inbounds default
+keyholder customer link customer_001 --save-link ./customer_001.json
+keyholder customer update customer_001 --telegram @alice --clear-phone
+keyholder panel open
+keyholder help user inbounds
+.fi
+.SH SEE ALSO
+.BR ssh (1),
+.BR systemctl (1),
+.BR ufw (8)
+
+.SH PAYMENTS AND REFERRALS
+.B purchase create SELECTOR --description TEXT --amount DECIMAL
+records an agreed sale; --currency IRR|USDT|LTC defaults to IRR.
+Explicit --unit toman converts to rial. Quota/duration terms do not modify Marzban.
+.B payment create SELECTOR --amount DECIMAL --receiving-account ALIAS
+records a pending bank receipt. Confirm funds with
+.B payment confirm PAYMENT_ID --reason TEXT --confirm
+before allocating them with
+.B payment allocate PAYMENT_ID --purchase-id PURCHASE_ID --amount DECIMAL --confirm .
+.B billing balances SELECTOR
+shows separate currency balances.
+.PP
+.B referral create SELECTOR --referrer SELECTOR
+records a recommendation, eligible after the first positive confirmed payment.
+.B referral list --customer SELECTOR --state eligible
+lists unconsidered recommendations.
+.B gift create --referrer SELECTOR --description TEXT --referral-ids ID... --confirm
+records exactly which referrals a delivered gift covers.
+.PP
+.B receipt upload PAYMENT_ID FILE
+stores a private JPEG/PNG up to 5 MiB. It never verifies funds.
+.B receipt download RECEIPT_ID --output NEW_FILE
+retrieves the original privately.
+.B receipt keep|release RECEIPT_ID --reason TEXT --confirm
+controls retention protection.
+.B storage status
+shows configured budgets, usage and reservations.
+.B storage cleanup
+previews image expiry; --execute --confirm applies reviewed deletion.
+.PP
+Financial mutations print a retry key. Reuse --key SAME_KEY after uncertain responses.
+Confirmed history is corrected through reasoned reversals/refunds, never deletion.
+Use help RESOURCE ACTION for all arguments and docs/billing.md for storage setup.

@@ -1,0 +1,12 @@
+keyholder_platform_profiles:
+  Ubuntu-22.04:
+    docker_distribution: ubuntu
+    docker_codename: jammy
+  Ubuntu-24.04:
+    docker_distribution: ubuntu
+    docker_codename: noble
+  Debian-13:
+    docker_distribution: debian
+    docker_codename: trixie
+keyholder_platform_architectures:
+  x86_64: amd64

@@ -1,0 +1,58 @@
+#!/bin/sh
+# Thin controller launcher. All deployment inputs are native Ansible files.
+set -eu
+umask 077
+base=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
+action=${1:-}; [ "$#" -gt 0 ] && shift
+case "$action" in
+    foreign|domestic|rehearsal) playbook=$action ;;
+    *) echo 'Use deploy/restore-foreign, deploy/restore-domestic or deploy/rehearse.' >&2; exit 2 ;;
+esac
+inventory="$base/.private/inventory.yml"
+[ "$action" != rehearsal ] || inventory="$base/.private/vm.yml"
+case "${1:-}" in ''|--*) ;; *) inventory=$1; shift ;; esac
+case "${1:-}" in
+    --cutover)
+        if [ "$action" != foreign ]; then
+            echo '--cutover is only for a foreign-only migration.' >&2
+            exit 2
+        fi
+        playbook=foreign-cutover
+        shift; set -- -e ansible_user=khadmin -e ansible_port=2222 "$@" ;;
+    --prepare)
+        if [ "$action" != foreign ]; then
+            echo '--prepare is only for the new foreign VPS.' >&2
+            exit 2
+        fi
+        shift; set -- -e foreign_prepare_only=true "$@" ;;
+    --resume)
+        if [ "$action" != foreign ]; then
+            echo '--resume is only for a prepared foreign VPS.' >&2
+            exit 2
+        fi
+        shift; set -- -e foreign_resume=true -e ansible_user=khadmin -e ansible_port=2222 "$@" ;;
+    --finish)
+        if [ "$action" != rehearsal ]; then
+            echo '--finish is only for a completed VM rehearsal restore.' >&2
+            exit 2
+        fi
+        shift; set -- -e recovery_finish_only=true "$@" ;;
+    --check)
+        if [ "$action" = rehearsal ]; then
+            shift; set -- -e recovery_finish_only=true -e recovery_check_only=true "$@"
+        fi ;;
+esac
+for config in "$inventory" "$base/.private/deployment.yml" "$base/.private/secrets.yml"; do
+    if [ ! -f "$config" ]; then
+        echo "Missing configuration: $config. Run ./deploy/setup and edit the generated files." >&2
+        exit 2
+    fi
+done
+runner="$base/.private/ansible-venv/bin/ansible-playbook"
+if [ ! -x "$runner" ]; then
+    "${KEYHOLDER_CONTROLLER_PYTHON:-python3.12}" -m venv "$base/.private/ansible-venv"
+    "$base/.private/ansible-venv/bin/pip" install -r "$base/deploy/ansible/requirements.txt"
+fi
+export ANSIBLE_CONFIG="$base/ansible.cfg"
+export ANSIBLE_LOCAL_TEMP="$base/.private/ansible-tmp"
+exec "$runner" -i "$inventory" "$base/deploy/ansible/playbooks/$playbook.yml" "$@"

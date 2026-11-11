@@ -1,0 +1,44 @@
+all:
+  vars:
+    ansible_ssh_private_key_file: '{{ deployment_ssh_private_key_file }}'
+    ansible_ssh_common_args: '-o StrictHostKeyChecking=yes -o UserKnownHostsFile={{ deployment_known_hosts_file | quote }}'
+  children:
+    recovery_targets:
+      hosts:
+        replacement-foreign:
+          ansible_host: 192.0.2.10
+          ansible_user: root
+          ansible_port: 22
+          # Optional: omit public_ipv6 (or use '') for IPv4-only.
+          public_ipv6: '2001:db8:1::10'
+          previous_ipv4: 192.0.2.11
+          # Keep the OLD IPv6 when migrating away from it.
+          previous_ipv6: '2001:db8:1::11'
+          # Obtain this PUBLIC host key from the provider console, not an unverified scan.
+          bootstrap_ssh_host_key: 'ssh-ed25519 CHANGE_ME'
+      vars:
+        host_cloudflare_origin_ports: [80, 443, 2053]
+        host_tcp_rules:
+          - {port: 8443, source: any}
+          - {port: 9443, source: any}
+          - {port: 10443, source: any}
+          - {port: 11443, source: any}
+          - {port: 24432, source: '{{ replacement_backhaul_source }}'}
+    domestic_targets:
+      hosts:
+        replacement-domestic:
+          ansible_host: 192.0.2.20
+          ansible_user: root
+          ansible_port: 22
+          # Optional: omit public_ipv6 (or use '') for IPv4-only.
+          public_ipv6: '2001:db8:2::20'
+          previous_ipv4: 192.0.2.21
+          # Keep the OLD IPv6 when migrating away from it.
+          previous_ipv6: '2001:db8:2::21'
+          bootstrap_ssh_host_key: 'ssh-ed25519 CHANGE_ME'
+      vars:
+        host_tcp_rules:
+          - {port: 443, source: any}
+          - {port: 62050, source: '{{ replacement_foreign_ipv4 }}'}
+          - {port: 62051, source: '{{ replacement_foreign_ipv4 }}'}
+          - {port: 24430, source: '{{ replacement_foreign_ipv4 }}'}

@@ -1,0 +1,91 @@
+recovery_target_is_disposable: '{{ deployment_empty_hosts_confirmed | bool }}'
+recovery_environment: production
+recovery_bundle: /var/lib/keyholder-recovery/downloaded/var/lib/keyholder-recovery/bundle
+recovery_stage: /var/lib/keyholder-recovery/staged
+recovery_compose_projects: []
+recovery_volumes:
+- name: keyholder_keyholder-data
+  files:
+  - keyholder.db
+recovery_rootfs_paths:
+- etc/keyholder
+- etc/keyholder-rathole
+- etc/keyholder-frp
+- etc/keyholder-forward
+- usr/local/bin/frpc
+- etc/keyholder-foreign-exit
+- usr/local/bin/rathole
+- usr/local/bin/lego
+- opt/keyholder/releases
+- opt/marzban
+- opt/braavos-gateway
+- srv/keyholder
+- srv/keyholder-releases
+- usr/local/lib/keyholder-admin
+- usr/local/lib/keyholder-recovery
+- usr/local/libexec/keyholder
+- usr/local/sbin/keyholder-recovery
+- var/lib/marzban
+- var/lib/keyholder-monitor
+- var/lib/keyholder-management-bot
+recovery_public_http_checks: []
+recovery_start_applications: false
+recovery_security_validated: true
+recovery_addresses_reviewed: '{{ deployment_policy_reviewed | bool }}'
+# A removed old IPv6 endpoint falls back to the replacement IPv4. Never invent IPv6.
+recovery_address_map: >-
+  {{ {hostvars['replacement-foreign'].previous_ipv4: replacement_foreign_ipv4}
+     | combine({hostvars['replacement-foreign'].previous_ipv6: replacement_foreign_ipv6 or replacement_foreign_ipv4}
+       if hostvars['replacement-foreign'].previous_ipv6 | default('', true) else {}) }}
+recovery_peer_address_map: >-
+  {{ {hostvars['replacement-domestic'].previous_ipv4: replacement_domestic_ipv4}
+     | combine({hostvars['replacement-domestic'].previous_ipv6: replacement_domestic_ipv6 or replacement_domestic_ipv4}
+       if hostvars['replacement-domestic'].previous_ipv6 | default('', true) else {}) }}
+recovery_enable_personal_dnstt: false
+recovery_activate_jobs: false
+recovery_old_writers_stopped: '{{ deployment_old_foreign_stopped | bool }}'
+recovery_cutover_validated: false
+recovery_domestic_peers_reviewed: '{{ deployment_policy_reviewed | bool }}'
+domestic_target_is_empty: '{{ deployment_empty_hosts_confirmed | bool }}'
+domestic_security_validated: true
+domestic_activate: false
+domestic_old_node_stopped: '{{ deployment_old_domestic_stopped | bool }}'
+domestic_peers_reviewed: '{{ deployment_policy_reviewed | bool }}'
+domestic_console_ready: '{{ deployment_console_access_confirmed | bool }}'
+domestic_foreign_ipv4: '{{ replacement_foreign_ipv4 }}'
+domestic_observer_public_key: ''
+domestic_peer_address_map: '{{ recovery_address_map | combine(recovery_peer_address_map) }}'
+domestic_archive: /var/lib/keyholder-recovery/domestic.tar
+deployment_empty_hosts_confirmed: false
+deployment_console_access_confirmed: false
+deployment_policy_reviewed: false
+deployment_old_foreign_stopped: false
+deployment_old_domestic_stopped: false
+deployment_cutover_approved: false
+deployment_ssh_private_key_file: '{{ lookup(''env'',''HOME'') }}/.ssh/id_ed25519'
+deployment_ssh_public_key_file: '{{ deployment_ssh_private_key_file }}.pub'
+deployment_known_hosts_file: '{{ playbook_dir }}/../../../.private/known_hosts'
+replacement_ssh_config: '{{ playbook_dir }}/../../../.private/ssh.config'
+host_admin_user: khadmin
+host_identity_file: '{{ deployment_ssh_private_key_file }}'
+host_admin_public_key: '{{ lookup(''file'', deployment_ssh_public_key_file) | trim }}'
+host_target_is_empty: '{{ deployment_empty_hosts_confirmed | bool }}'
+host_console_ready: '{{ deployment_console_access_confirmed | bool }}'
+host_rules_reviewed: '{{ deployment_policy_reviewed | bool }}'
+recovery_snapshot: latest
+recovery_keep_repository_credentials: true
+replacement_foreign_ipv4: '{{ hostvars[''replacement-foreign''].ansible_host }}'
+replacement_domestic_ipv4: '{{ hostvars[''replacement-domestic''].ansible_host }}'
+replacement_foreign_ipv6: '{{ hostvars["replacement-foreign"].public_ipv6 | default("", true) }}'
+replacement_domestic_ipv6: '{{ hostvars["replacement-domestic"].public_ipv6 | default("", true) }}'
+replacement_domestic_addresses: '{{ [replacement_domestic_ipv4] + ([replacement_domestic_ipv6] if replacement_domestic_ipv6 else []) }}'
+# External probes cannot originate IPv6 traffic from an IPv4-only foreign host.
+replacement_probe_addresses: '{{ [replacement_domestic_ipv4] + ([replacement_domestic_ipv6] if replacement_domestic_ipv6 and replacement_foreign_ipv6 else []) }}'
+replacement_backhaul_source: '{{ replacement_domestic_ipv6 if replacement_foreign_ipv6 and replacement_domestic_ipv6 else replacement_domestic_ipv4 }}'
+domestic_stage: /var/lib/keyholder-recovery/domestic-staged
+domestic_units:
+- marzban-node.service
+- keyholder-rathole-server.service
+- keyholder-domestic-guard.service
+- keyholder-domestic-guard.timer
+- keyholder-domestic-close.service

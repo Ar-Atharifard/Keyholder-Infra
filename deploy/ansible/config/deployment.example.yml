@@ -1,0 +1,15 @@
+# Non-secret settings. False defaults prevent an accidental destructive run.
+deployment_ssh_private_key_file: "{{ lookup('env', 'HOME') }}/.ssh/id_ed25519"
+replacement_subscription_host: sub.example.org
+recovery_snapshot: CHANGE_ME_FULL_64_CHARACTER_SNAPSHOT_ID
+# Optional OS pins; omit to detect either supported platform.
+# keyholder_expected_distribution: Debian
+# keyholder_expected_version: '13'
+deployment_empty_hosts_confirmed: false
+deployment_console_access_confirmed: false
+deployment_policy_reviewed: false
+deployment_old_foreign_stopped: false
+deployment_old_domestic_stopped: false
+# DNS must already point at the replacement pair before the domestic run's acceptance checks.
+# This approves activation; it does not modify Cloudflare DNS.
+deployment_cutover_approved: false

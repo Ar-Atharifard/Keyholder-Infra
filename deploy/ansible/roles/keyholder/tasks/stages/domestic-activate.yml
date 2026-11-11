@@ -1,0 +1,49 @@
+- name: Require explicit peer and identity handover
+  ansible.builtin.assert:
+    that:
+    - domestic_security_validated | default(false) | bool
+    - domestic_activate | default(false) | bool
+    - domestic_old_node_stopped | default(false) | bool
+    - domestic_peers_reviewed | default(false) | bool
+    fail_msg: Stop the old node identity and review peer addresses/firewall before activation.
+- name: Validate restored gateway configuration
+  ansible.builtin.command:
+    argv:
+    - /usr/sbin/haproxy
+    - -c
+    - -f
+    - /etc/haproxy/haproxy.cfg
+  changed_when: false
+- name: Detect the optional restored TLS backhaul
+  ansible.builtin.stat:
+    path: /etc/systemd/system/keyholder-frp-server.service
+  register: domestic_frp
+- name: Detect optional restored REALITY forward connector
+  ansible.builtin.stat:
+    path: /etc/systemd/system/keyholder-forward-client.service
+  register: domestic_forward
+- name: Enable node and reverse listener under the prepared firewall
+  ansible.builtin.systemd_service:
+    name: '{{ item }}'
+    enabled: true
+    state: started
+    daemon_reload: true
+  loop: '{{ ["marzban-node", "keyholder-rathole-server", "keyholder-domestic-guard.timer"] + (["keyholder-frp-server",
+    "keyholder-backhaul-guard.timer"] if domestic_frp.stat.exists else []) + (["keyholder-forward-client"] if domestic_forward.stat.exists
+    else []) }}'
+- name: Wait for the heartbeat guard to open the customer listener
+  ansible.builtin.wait_for:
+    host: 127.0.0.1
+    port: 443
+    timeout: 360
+- name: Verify the configured domestic IPv6 listener
+  ansible.builtin.wait_for:
+    host: '{{ replacement_domestic_ipv6 }}'
+    port: 443
+    timeout: 60
+  when: replacement_domestic_ipv6 | length > 0
+- name: Explain final traffic validation
+  ansible.builtin.debug:
+    msg: Gateway opened after a valid panel heartbeat. Before DNS cutover, verify public TLS, a real subscription,
+      domestic/foreign proxy traffic, shared quota and monitoring through the new IP. Foreign emergency profiles
+      remain rollback. This playbook does not change DNS, SSH or firewall rules.

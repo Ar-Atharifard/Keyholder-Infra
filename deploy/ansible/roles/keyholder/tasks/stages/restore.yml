@@ -1,0 +1,213 @@
+- name: Validate supported target platform
+  ansible.builtin.import_tasks: '{{ role_path }}/tasks/platform.yml'
+- name: Require explicit recovery scope
+  ansible.builtin.assert:
+    that:
+    - recovery_target_is_disposable | bool
+    - recovery_environment in ['rehearsal', 'production']
+    - recovery_environment != 'production' or (recovery_security_validated | default(false) | bool)
+    - recovery_stage.startswith('/var/lib/keyholder-recovery/')
+    - recovery_bundle.startswith('/var/lib/keyholder-recovery/')
+- name: Refuse restoration over live Marzban data
+  ansible.builtin.stat:
+    path: /var/lib/marzban/db.sqlite3
+  register: existing_db
+- name: Guard database overwrite
+  ansible.builtin.assert:
+    that: not existing_db.stat.exists
+- name: Verify and stage bundle without writing into the live filesystem
+  ansible.builtin.command:
+    argv:
+    - /usr/bin/python3
+    - /usr/local/lib/keyholder-recovery/recovery.py
+    - stage
+    - --bundle
+    - '{{ recovery_bundle }}'
+    - --destination
+    - '{{ recovery_stage }}'
+  changed_when: true
+- name: Read verified manifest privately
+  ansible.builtin.slurp:
+    src: '{{ recovery_bundle }}/manifest.json'
+  register: manifest_file
+  no_log: true
+- name: Parse manifest privately
+  ansible.builtin.set_fact:
+    recovery_manifest: '{{ manifest_file.content | b64decode | from_json }}'
+  no_log: true
+- name: Discover release files from the captured deployment metadata
+  ansible.builtin.set_fact:
+    recovery_compose_projects: '{{ recovery_manifest.compose_projects }}'
+  when: recovery_manifest.compose_projects | default([]) | length > 0
+  no_log: true
+- name: Keep reviewed project dependency order
+  ansible.builtin.set_fact:
+    recovery_compose_projects: '{{ (recovery_project_order | default([''marzban'', ''keyholder'', ''braavos-gateway'']))
+      | select(''in'', recovery_compose_projects | map(attribute=''name'') | list) | map(''extract'', dict(recovery_compose_projects
+      | map(attribute=''name'') | zip(recovery_compose_projects))) | list }}'
+  when: recovery_manifest.compose_projects | default([]) | length > 0
+  no_log: true
+- name: Require every captured project to have a reviewed restore entry
+  ansible.builtin.assert:
+    that:
+    - recovery_compose_projects | map(attribute='name') | list | sort == recovery_manifest.images | map(attribute='project')
+      | unique | list | sort
+    - recovery_compose_projects | length > 0
+  no_log: true
+- name: Validate explicitly permitted application roots
+  ansible.builtin.assert:
+    that:
+    - item is match('^(etc/keyholder|etc/keyholder-rathole|etc/keyholder-foreign-exit|etc/keyholder-frp|etc/keyholder-forward|opt/keyholder/releases|opt/marzban|opt/braavos-gateway|srv/keyholder|srv/keyholder-releases|usr/local/bin/rathole|usr/local/bin/frpc|usr/local/bin/lego|usr/local/lib/keyholder-admin|usr/local/lib/keyholder-recovery|usr/local/libexec/keyholder|usr/local/sbin/keyholder-recovery|var/lib/marzban|var/lib/keyholder-monitor|var/lib/keyholder-management-bot)$')
+  loop: '{{ recovery_rootfs_paths }}'
+- name: Create destination application directories
+  ansible.builtin.file:
+    path: /{{ item.path | regex_replace("^rootfs/", "") }}
+    state: directory
+    owner: '{{ item.uid }}'
+    group: '{{ item.gid }}'
+    mode: '{{ "%04o" | format(item.mode) }}'
+  loop: '{{ recovery_manifest.directories }}'
+  when:
+  - item.path.startswith('rootfs/')
+  - (item.path | regex_replace('^rootfs/', '')) is match('^(' + (recovery_rootfs_paths | join('|')) + ')(/|$)')
+  no_log: true
+- name: Restore only allowlisted application files
+  ansible.builtin.copy:
+    src: '{{ recovery_stage }}/{{ item.path }}'
+    dest: /{{ item.path | regex_replace("^rootfs/", "") }}
+    remote_src: true
+    owner: '{{ item.uid }}'
+    group: '{{ item.gid }}'
+    mode: '{{ "%04o" | format(item.mode) }}'
+  loop: '{{ recovery_manifest.files }}'
+  when:
+  - item.path.startswith('rootfs/')
+  - (item.path | regex_replace('^rootfs/', '')) is match('^(' + (recovery_rootfs_paths | join('|')) + ')(/|$)')
+  - not (recovery_keep_repository_credentials | default(false) | bool) or item.path not in ['rootfs/etc/keyholder/recovery.env',
+    'rootfs/etc/keyholder/recovery-password']
+  no_log: true
+- name: Create application data volume
+  ansible.builtin.command:
+    argv:
+    - docker
+    - volume
+    - create
+    - '{{ item.name }}'
+  loop: '{{ recovery_volumes }}'
+  changed_when: true
+- name: Detect captured package release lock
+  ansible.builtin.stat:
+    path: /etc/keyholder/release-lock.json
+  register: restored_package_lock
+- name: Rebuild complete package environment from verified captured wheels
+  when: restored_package_lock.stat.exists
+  block:
+  - name: Install native environment prerequisites
+    ansible.builtin.apt:
+      name: '{{ keyholder_package_python_packages | default(["python3", "python3-venv"]) }}'
+      state: present
+      update_cache: true
+      cache_valid_time: '{{ keyholder_apt_cache_valid_time | default(3600) }}'
+  - name: Bootstrap only hash-verified packages from the restored lock
+    ansible.builtin.script:
+      cmd: '{{ playbook_dir }}/../../../scripts/verify_release.py /etc/keyholder/release-lock.json --directory /opt/keyholder/releases
+        --install'
+      executable: '{{ keyholder_package_python | default("/usr/bin/python3") }}'
+    changed_when: true
+- name: Detect captured checksum-pinned operations artifacts
+  ansible.builtin.stat:
+    path: /opt/keyholder/releases/operations/requirements.txt
+  register: restored_operations_artifacts
+- name: Reconstruct the complete operations environment from captured artifacts
+  ansible.builtin.import_tasks: '{{ role_path }}/tasks/operations-runtime.yml'
+  when:
+  - not restored_package_lock.stat.exists
+  - restored_operations_artifacts.stat.exists
+- name: Restore legacy operator CLI link only for legacy snapshots
+  when: not restored_package_lock.stat.exists and not restored_operations_artifacts.stat.exists
+  ansible.builtin.file:
+    src: /usr/local/lib/keyholder-admin/cli.py
+    dest: /usr/local/bin/keyholder
+    state: link
+- name: Discover volume locations on this host
+  ansible.builtin.command:
+    argv:
+    - docker
+    - volume
+    - inspect
+    - '{{ item.name }}'
+  loop: '{{ recovery_volumes }}'
+  register: volume_locations
+  changed_when: false
+- name: Require empty destination volumes before restoration
+  ansible.builtin.find:
+    paths: '{{ (item.stdout | from_json)[0].Mountpoint }}'
+    hidden: true
+    recurse: true
+  loop: '{{ volume_locations.results }}'
+  register: existing_volume_files
+- name: Refuse volume overwrite
+  ansible.builtin.assert:
+    that: item.matched == 0
+  loop: '{{ existing_volume_files.results }}'
+- name: Restore declared volume data preserving captured ownership
+  ansible.builtin.include_tasks: '{{ role_path }}/tasks/restore-volume.yml'
+  loop: '{{ volume_locations.results }}'
+  loop_control:
+    loop_var: volume
+- name: Load exact captured container images
+  ansible.builtin.command:
+    argv:
+    - docker
+    - load
+    - --input
+    - '{{ recovery_stage }}/{{ item.archive }}'
+  loop: '{{ recovery_manifest.images }}'
+  changed_when: true
+- name: Create private immutable-image overrides
+  ansible.builtin.template:
+    src: '{{ playbook_dir }}/../templates/image-override.json.j2'
+    dest: '{{ recovery_stage }}/{{ item.name }}.override.json'
+    owner: root
+    group: root
+    mode: '0600'
+  loop: '{{ recovery_compose_projects }}'
+  no_log: true
+- name: Validate restored Compose configuration without starting services
+  ansible.builtin.command:
+    argv: '{{ [''docker'', ''compose'', ''--project-name'', item.name] + (item.files | map(''regex_replace'', ''^(.*)$'',
+      ''--file=\1'') | list) + [''--file='' + recovery_stage + ''/'' + item.name + ''.override.json'', ''config'',
+      ''--quiet''] }}'
+  loop: '{{ recovery_compose_projects }}'
+  changed_when: false
+  no_log: true
+- name: Require explicit validated startup and complete project inventory
+  ansible.builtin.assert:
+    that:
+    - recovery_compose_projects | length > 0
+    - recovery_addresses_reviewed | default(false) | bool
+  when: recovery_start_applications | bool
+- name: Start only the restored application projects with local images
+  ansible.builtin.command:
+    argv: '{{ [''docker'', ''compose'', ''--project-name'', item.name] + (item.files | map(''regex_replace'', ''^(.*)$'',
+      ''--file=\1'') | list) + [''--file='' + recovery_stage + ''/'' + item.name + ''.override.json'', ''up'', ''--detach'',
+      ''--no-build'', ''--pull'', ''never''] }}'
+  loop: '{{ recovery_compose_projects }}'
+  when: recovery_start_applications | bool
+  changed_when: true
+  no_log: true
+- name: Validate local Keyholder health when applications were started
+  ansible.builtin.uri:
+    url: http://127.0.0.1:18000/health
+    status_code: 200
+    use_proxy: false
+  register: restored_health
+  retries: 12
+  delay: 5
+  until: restored_health.status == 200
+  when: recovery_start_applications | bool
+- name: Explain final cutover gate
+  ansible.builtin.debug:
+    msg: Data and pinned images restored. Bots, monitoring and backup timers remain inactive. Validate panel, credentials,
+      routes, IPv4/IPv6 and subscriptions before DNS cutover. Never activate two management bots using the same
+      token. No SSH or firewall rules were restored.

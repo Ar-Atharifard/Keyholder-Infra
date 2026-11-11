@@ -1,0 +1,5 @@
+{
+  "proxy_probe": {
+    "workers": 4
+  }
+}

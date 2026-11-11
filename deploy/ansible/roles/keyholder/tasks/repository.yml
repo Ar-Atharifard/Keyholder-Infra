@@ -1,0 +1,23 @@
+- name: Validate repository configuration
+  ansible.builtin.import_tasks: '{{ role_path }}/tasks/repository-validate.yml'
+- name: Store the existing repository password privately
+  ansible.builtin.copy:
+    dest: /etc/keyholder/recovery-password
+    content: '{{ recovery_repository_password }}'
+    mode: '0600'
+    owner: root
+    group: root
+  no_log: true
+- name: Install declarative repository environment
+  ansible.builtin.copy:
+    dest: /etc/keyholder/recovery.env
+    mode: '0600'
+    owner: root
+    group: root
+    content: |
+      RESTIC_REPOSITORY={{ recovery_repository }}
+      RESTIC_PASSWORD_FILE=/etc/keyholder/recovery-password
+      {% for name, value in recovery_repository_environment.items() %}
+      {{ name }}={{ value }}
+      {% endfor %}
+  no_log: true

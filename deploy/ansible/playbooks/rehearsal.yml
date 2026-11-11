@@ -1,0 +1,64 @@
+- name: Rehearse foreign recovery in an isolated VM
+  hosts: recovery_targets
+  become: true
+  gather_facts: false
+  vars_files:
+  - '{{ deployment_config | default(playbook_dir ~ ''/../../../.private/deployment.yml'') }}'
+  - '{{ deployment_secrets | default(playbook_dir ~ ''/../../../.private/secrets.yml'') }}'
+  vars:
+    recovery_environment: rehearsal
+    recovery_start_applications: false
+    recovery_rehearsal_persist: true
+  tasks:
+  - name: Select the entrypoint scope explicitly
+    ansible.builtin.set_fact:
+      recovery_environment: rehearsal
+      recovery_start_applications: false
+  - name: Reject a conflicting entrypoint mode
+    ansible.builtin.assert:
+      that:
+      - recovery_environment == "rehearsal"
+      fail_msg: Use the dedicated rehearsal or production entrypoint; mode overrides are not supported.
+  - name: Validate configuration and pin verified host identity
+    ansible.builtin.import_role:
+      name: ../roles/keyholder
+      tasks_from: preflight
+      public: true
+  - name: Prepare native Python without requiring target Python
+    when: not (recovery_finish_only | default(false) | bool)
+    ansible.builtin.import_role:
+      name: ../roles/keyholder
+      tasks_from: bootstrap-python
+      public: true
+  - name: Gather facts for resumed verification
+    ansible.builtin.setup: {}
+    when: recovery_finish_only | default(false) | bool
+  - name: Bootstrap
+    when: not (recovery_finish_only | default(false) | bool)
+    ansible.builtin.import_role:
+      name: ../roles/keyholder
+      tasks_from: stages/bootstrap
+      public: true
+  - name: Download
+    when: not (recovery_finish_only | default(false) | bool)
+    ansible.builtin.import_role:
+      name: ../roles/keyholder
+      tasks_from: stages/download
+      public: true
+  - name: Restore
+    when: not (recovery_finish_only | default(false) | bool)
+    ansible.builtin.import_role:
+      name: ../roles/keyholder
+      tasks_from: stages/restore
+      public: true
+  - name: Rehearse
+    when: not (recovery_check_only | default(false) | bool)
+    ansible.builtin.import_role:
+      name: ../roles/keyholder
+      tasks_from: stages/rehearse
+      public: true
+  - name: Finish
+    ansible.builtin.import_role:
+      name: ../roles/keyholder
+      tasks_from: stages/finish
+      public: true

@@ -1,0 +1,68 @@
+- name: Require the verified domestic observer destination
+  ansible.builtin.assert:
+    that:
+    - hostvars['replacement-domestic'].bootstrap_ssh_host_key is match('^ssh-ed25519 [A-Za-z0-9+/=]+( .*)?$')
+    - "'CHANGE_ME' not in hostvars['replacement-domestic'].bootstrap_ssh_host_key"
+    fail_msg: Supply the independently verified domestic PUBLIC host key in inventory.
+- name: Create the private observer configuration directory
+  ansible.builtin.file:
+    path: /etc/keyholder
+    state: directory
+    owner: root
+    group: root
+    mode: '0700'
+- name: Create a dedicated observer key only when missing
+  ansible.builtin.command:
+    argv: [ssh-keygen, -q, -t, ed25519, -N, '', -f, /etc/keyholder/domestic-monitor.key]
+    creates: /etc/keyholder/domestic-monitor.key
+  no_log: true
+- name: Protect the observer private key
+  ansible.builtin.file:
+    path: /etc/keyholder/domestic-monitor.key
+    owner: root
+    group: root
+    mode: '0600'
+- name: Derive the public key from the actual observer private key
+  ansible.builtin.command:
+    argv: [ssh-keygen, -y, -f, /etc/keyholder/domestic-monitor.key]
+  register: observer_public
+  changed_when: false
+  no_log: true
+- name: Store the observer public key
+  ansible.builtin.copy:
+    dest: /etc/keyholder/domestic-monitor.key.pub
+    content: |
+      {{ observer_public.stdout | trim }}
+    owner: root
+    group: root
+    mode: '0644'
+- name: Pin the verified domestic host key for the observer
+  ansible.builtin.copy:
+    dest: /etc/keyholder/domestic-monitor.known_hosts
+    content: |
+      [{{ replacement_domestic_ipv4 }}]:2222 {{ hostvars['replacement-domestic'].bootstrap_ssh_host_key }}
+    owner: root
+    group: root
+    mode: '0600'
+- name: Configure the restricted observer connection
+  ansible.builtin.copy:
+    dest: /etc/keyholder/domestic-monitor.ssh
+    owner: root
+    group: root
+    mode: '0600'
+    content: |
+      Host domestic
+        HostName {{ replacement_domestic_ipv4 }}
+        User kh-observer
+        Port 2222
+        IdentityFile /etc/keyholder/domestic-monitor.key
+        IdentitiesOnly yes
+        BatchMode yes
+        ConnectTimeout 10
+        StrictHostKeyChecking yes
+        UserKnownHostsFile /etc/keyholder/domestic-monitor.known_hosts
+        ClearAllForwardings yes
+- name: Read the public observer identity for authorization on domestic
+  ansible.builtin.slurp:
+    src: /etc/keyholder/domestic-monitor.key.pub
+  register: observer_key

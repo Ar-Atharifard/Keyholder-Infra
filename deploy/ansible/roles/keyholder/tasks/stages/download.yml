@@ -1,0 +1,12 @@
+- name: Require a deliberately selected target
+  ansible.builtin.assert:
+    that: recovery_target_is_disposable | bool
+- name: Install repository credentials from configuration
+  ansible.builtin.import_tasks: '{{ role_path }}/tasks/repository.yml'
+- name: Download or resume and verify the pinned recovery snapshot
+  ansible.builtin.script:
+    cmd: '{{ playbook_dir }}/../../../scripts/download_recovery.py {{ recovery_snapshot | quote }} /var/lib/keyholder-recovery/downloaded {{ recovery_bundle | quote }}'
+    executable: /usr/bin/python3
+  async: 3600
+  poll: 10
+  changed_when: true

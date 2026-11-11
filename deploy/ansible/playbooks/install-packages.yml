@@ -1,0 +1,60 @@
+- name: Install pinned complete administration packages
+  hosts: component_targets
+  become: true
+  gather_facts: true
+  tasks:
+  - name: Validate supported target platform
+    ansible.builtin.import_role:
+      name: ../roles/keyholder
+      tasks_from: platform
+      public: true
+  - name: Prepare native isolated Python package support
+    ansible.builtin.apt:
+      name: '{{ keyholder_package_python_packages | default(["python3", "python3-venv"]) }}'
+      state: present
+      update_cache: true
+      cache_valid_time: '{{ keyholder_apt_cache_valid_time | default(3600) }}'
+  - name: Require reviewed release files on the controller
+    ansible.builtin.assert:
+      that:
+      - release_manifest_file is defined
+      - release_artifact_directory is defined
+  - name: Verify pinned image and every artifact before transfer
+    ansible.builtin.command:
+      argv:
+      - '{{ ansible_playbook_python }}'
+      - '{{ playbook_dir }}/../../../scripts/verify_release.py'
+      - '{{ release_manifest_file }}'
+      - --directory
+      - '{{ release_artifact_directory }}'
+    delegate_to: localhost
+    become: false
+    changed_when: false
+  - name: Load reviewed release lock
+    ansible.builtin.set_fact:
+      pinned_release: '{{ lookup("file", release_manifest_file) | from_json }}'
+  - name: Create artifact and runtime directories
+    ansible.builtin.file:
+      path: '{{ item }}'
+      state: directory
+      mode: '0700'
+    loop:
+    - /opt/keyholder/releases
+    - /etc/keyholder
+  - name: Transfer immutable release artifacts
+    ansible.builtin.copy:
+      src: '{{ release_artifact_directory }}/{{ item.key }}'
+      dest: /opt/keyholder/releases/{{ item.key }}
+      mode: '0600'
+    loop: '{{ pinned_release.artifacts | dict2items }}'
+  - name: Store release lock for recovery and rollback
+    ansible.builtin.copy:
+      src: '{{ release_manifest_file }}'
+      dest: /etc/keyholder/release-lock.json
+      mode: '0600'
+  - name: Rebuild environment and launchers only from verified artifacts
+    ansible.builtin.script:
+      cmd: '{{ playbook_dir }}/../../../scripts/verify_release.py /etc/keyholder/release-lock.json --directory /opt/keyholder/releases
+        --install'
+      executable: '{{ keyholder_package_python | default("/usr/bin/python3") }}'
+    changed_when: true

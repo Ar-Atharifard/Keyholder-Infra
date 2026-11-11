@@ -1,0 +1,138 @@
+- name: Create private operational write directories before service sandboxing
+  ansible.builtin.file:
+    path: '{{ item }}'
+    state: directory
+    owner: root
+    group: root
+    mode: '0700'
+  loop:
+  - /var/backups/keyholder
+  - /var/lib/keyholder-monitor
+- name: Install SSH abuse protection
+  ansible.builtin.apt:
+    name: fail2ban
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+  when: keyholder_fail2ban_enabled | default(true) | bool
+- name: Configure SSH abuse protection using the system journal
+  ansible.builtin.copy:
+    dest: /etc/fail2ban/jail.d/keyholder.local
+    owner: root
+    group: root
+    mode: '0644'
+    content: |
+      [sshd]
+      enabled = true
+      backend = systemd
+      port = {{ ansible_port | default(2222) }}
+  register: paired_fail2ban
+  when: keyholder_fail2ban_enabled | default(true) | bool
+- name: Start SSH abuse protection
+  ansible.builtin.systemd_service:
+    name: fail2ban
+    enabled: true
+    state: '{{ "restarted" if paired_fail2ban.changed else "started" }}'
+  when: keyholder_fail2ban_enabled | default(true) | bool
+- name: Install missing scheduled proxy probe units
+  ansible.builtin.copy:
+    src: '{{ playbook_dir }}/../../systemd/{{ item }}'
+    dest: '/etc/systemd/system/{{ item }}'
+    owner: root
+    group: root
+    mode: '0644'
+    force: false
+  loop: [keyholder-proxy-probe.service, keyholder-proxy-probe.timer]
+  register: paired_probe_units
+- name: Create the paired probe override directory
+  ansible.builtin.file:
+    path: /etc/systemd/system/keyholder-proxy-probe.service.d
+    state: directory
+    mode: '0755'
+- name: Schedule the same domestic profiles and routing checks used by acceptance
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/keyholder-proxy-probe.service.d/domestic.conf
+    owner: root
+    group: root
+    mode: '0644'
+    content: |
+      [Service]
+      ExecStart=
+      ExecStart=/opt/keyholder-admin/bin/python -m scripts.proxy_probe --profile-prefix "IR | " --domestic-prefix "IR | "
+  register: paired_probe_override
+- name: Create the paired backup preflight directory
+  ansible.builtin.file:
+    path: /etc/systemd/system/keyholder-recovery.service.d
+    state: directory
+    mode: '0755'
+- name: Capture fresh domestic recovery data before every paired backup
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/keyholder-recovery.service.d/domestic.conf
+    owner: root
+    group: root
+    mode: '0644'
+    content: |
+      [Service]
+      ExecStartPre=/opt/keyholder-admin/bin/python -m scripts.gate_snapshot
+  register: paired_backup_override
+- name: Load operational unit changes without starting jobs
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+  when: paired_probe_units.changed or paired_probe_override.changed or paired_backup_override.changed
+- name: Connect paired traffic checks to the existing alert policy
+  ansible.builtin.command:
+    argv: [/usr/bin/python3, '-']
+    stdin: |
+      import json, os, tempfile
+      from pathlib import Path
+      path = Path('/etc/keyholder/monitor.json')
+      data = json.loads(path.read_text())
+      if data.get('proxy_status_file') != '/var/lib/keyholder-monitor/proxy.json':
+          data['proxy_status_file'] = '/var/lib/keyholder-monitor/proxy.json'
+          fd, temporary = tempfile.mkstemp(dir=path.parent)
+          with os.fdopen(fd, 'w') as stream:
+              json.dump(data, stream, indent=2)
+          os.replace(temporary, path)
+          print('changed')
+  register: paired_monitor_config
+  changed_when: "'changed' in paired_monitor_config.stdout"
+  no_log: true
+- name: Include paired operational configuration in encrypted recovery
+  ansible.builtin.command:
+    argv: [/usr/bin/python3, '-']
+    stdin: |
+      import json, os, tempfile
+      from pathlib import Path
+      path = Path('/etc/keyholder/recovery.json')
+      data = json.loads(path.read_text())
+      changed = False
+      sources = {
+          'trees': ['/etc/keyholder/acme', '/etc/fail2ban/jail.d'],
+          'files': [
+              '/usr/local/bin/lego',
+              '/etc/keyholder/domestic-monitor.ssh',
+              '/etc/keyholder/domestic-monitor.key',
+              '/etc/keyholder/domestic-monitor.key.pub',
+              '/etc/keyholder/domestic-monitor.known_hosts',
+              '/etc/systemd/system/keyholder-proxy-probe.service',
+              '/etc/systemd/system/keyholder-proxy-probe.timer',
+              '/etc/systemd/system/keyholder-proxy-probe.service.d/domestic.conf',
+              '/etc/systemd/system/keyholder-recovery.service.d/domestic.conf',
+          ],
+      }
+      for kind, paths in sources.items():
+          for source in paths:
+              if Path(source).exists():
+                  key = 'rootfs' + source
+                  if data.setdefault(kind, {}).get(key) != source:
+                      data[kind][key] = source
+                      changed = True
+      if changed:
+          fd, temporary = tempfile.mkstemp(dir=path.parent)
+          with os.fdopen(fd, 'w') as stream:
+              json.dump(data, stream, indent=2)
+          os.replace(temporary, path)
+          print('changed')
+  register: paired_recovery_inventory
+  changed_when: "'changed' in paired_recovery_inventory.stdout"
+  no_log: true

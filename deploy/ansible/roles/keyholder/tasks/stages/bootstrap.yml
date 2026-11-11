@@ -1,0 +1,103 @@
+- name: Validate supported target platform
+  ansible.builtin.import_tasks: '{{ role_path }}/tasks/platform.yml'
+- name: Restrict bootstrap to supported empty targets
+  ansible.builtin.assert:
+    that:
+    - recovery_target_is_disposable | bool
+    - recovery_environment in ['rehearsal', 'production']
+    fail_msg: Use an explicitly selected empty supported VM or new VPS.
+- name: Check for existing application data
+  ansible.builtin.stat:
+    path: /var/lib/marzban/db.sqlite3
+  register: existing_marzban
+- name: Refuse bootstrap over an existing service
+  ansible.builtin.assert:
+    that: not existing_marzban.stat.exists
+- name: Refuse bootstrap on a host with running containers
+  ansible.builtin.command:
+    argv:
+    - /usr/bin/python3
+    - -c
+    - import shutil,subprocess; docker=shutil.which('docker'); print(subprocess.check_output([docker,'ps','-q'],text=True)
+      if docker else '')
+  register: existing_containers
+  changed_when: false
+- name: Require an unused container host
+  ansible.builtin.assert:
+    that: existing_containers.stdout | trim == ''
+    fail_msg: Bootstrap is only for a new empty host; existing containers were detected.
+- name: Install small host prerequisites
+  ansible.builtin.apt:
+    name: '{{ keyholder_bootstrap_packages | default(["ca-certificates", "python3", "python3-venv", "restic", "curl"])
+      }}'
+    state: present
+    update_cache: true
+    cache_valid_time: '{{ keyholder_apt_cache_valid_time | default(3600) }}'
+- name: Create Docker repository key directory
+  ansible.builtin.file:
+    path: /etc/apt/keyrings
+    state: directory
+    mode: '0755'
+- name: Download Docker repository signing key over HTTPS
+  ansible.builtin.get_url:
+    url: https://download.docker.com/linux/{{ keyholder_platform.docker_distribution }}/gpg
+    dest: /etc/apt/keyrings/docker.asc
+    mode: '0644'
+- name: Configure Docker upstream repository in deb822 format
+  ansible.builtin.template:
+    src: '{{ playbook_dir }}/../templates/docker.sources.j2'
+    dest: /etc/apt/sources.list.d/docker.sources
+    owner: root
+    group: root
+    mode: '0644'
+- name: Remove only the obsolete managed Docker list entry
+  ansible.builtin.lineinfile:
+    path: /etc/apt/sources.list.d/docker.list
+    regexp: ^deb \[arch=[^ ]+ signed-by=/etc/apt/keyrings/docker\.asc\] https://download\.docker\.com/linux/(debian|ubuntu)
+      [^ ]+ [^ ]+\s*$
+    state: absent
+- name: Install Docker and Compose plugin
+  ansible.builtin.apt:
+    name: '{{ keyholder_docker_packages | default(["docker-ce", "docker-ce-cli", "containerd.io", "docker-compose-plugin"])
+      }}'
+    state: present
+    update_cache: true
+- name: Start Docker on this new target only
+  ansible.builtin.systemd_service:
+    name: docker
+    enabled: true
+    state: started
+- name: Create private recovery directories
+  ansible.builtin.file:
+    path: '{{ item }}'
+    state: directory
+    owner: root
+    group: root
+    mode: '0700'
+  loop:
+  - /etc/keyholder
+  - /var/lib/keyholder-recovery
+  - /usr/local/lib/keyholder-admin
+  - /usr/local/lib/keyholder-recovery
+- name: Install reviewed recovery helpers
+  ansible.builtin.copy:
+    src: '{{ playbook_dir }}/../../../scripts/{{ item }}'
+    dest: /usr/local/lib/keyholder-recovery/{{ item }}
+    owner: root
+    group: root
+    mode: '0700'
+  loop:
+  - recovery.py
+  - backup_database.py
+  - storage_budget.py
+- name: Install recovery command
+  ansible.builtin.copy:
+    src: '{{ playbook_dir }}/../../recovery/keyholder-recovery'
+    dest: /usr/local/sbin/keyholder-recovery
+    owner: root
+    group: root
+    mode: '0700'
+- name: Explain security activation boundary
+  ansible.builtin.debug:
+    msg: Host prerequisites installed. SSH and firewall were not changed. Keep rehearsal VM isolated. Complete the
+      reviewed host-security step before exposing a replacement production host or starting applications.

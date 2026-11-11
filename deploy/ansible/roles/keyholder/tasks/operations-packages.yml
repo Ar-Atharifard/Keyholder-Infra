@@ -1,0 +1,95 @@
+- name: Check whether the restored operations environment exists
+  ansible.builtin.stat:
+    path: /opt/keyholder-admin/bin/python
+  register: operations_runtime
+- name: Check that the restored package runtime contains the probe
+  ansible.builtin.command:
+    argv: [/opt/keyholder-admin/bin/python, -c, 'import keyholder_admin; from scripts import proxy_probe; assert callable(proxy_probe.accept)']
+  register: operations_import
+  changed_when: false
+  failed_when: false
+  when: operations_runtime.stat.exists
+  no_log: true
+- name: Require pinned operations artifacts for production cutover
+  ansible.builtin.assert:
+    that: operations_force_install | default(false) | bool or (operations_runtime.stat.exists and operations_import.rc | default(1) == 0)
+    fail_msg: Restore the pinned operations artifacts or install a verified release before cutover. Source builds require the explicit legacy operations_force_install override.
+- name: Rebuild complete operations packages for a legacy snapshot
+  when: operations_force_install | default(false) | bool or not operations_runtime.stat.exists or operations_import.rc | default(1) != 0
+  block:
+  - name: Create a private controller build directory
+    ansible.builtin.tempfile:
+      state: directory
+      suffix: .keyholder-operations
+    register: operations_build
+    delegate_to: localhost
+    become: false
+  - name: Build and transfer whole packages
+    block:
+    - name: Build the complete public client and private operations wheels
+      ansible.builtin.command:
+        argv:
+        - '{{ ansible_playbook_python }}'
+        - -m
+        - pip
+        - wheel
+        - --no-deps
+        - --wheel-dir
+        - '{{ operations_build.path }}'
+        - '{{ playbook_dir }}/../../../../keyholder-admin'
+        - '{{ playbook_dir }}/../../../'
+      delegate_to: localhost
+      become: false
+      changed_when: true
+    - name: Find the built package wheels
+      ansible.builtin.find:
+        paths: '{{ operations_build.path }}'
+        patterns: '*.whl'
+      register: operations_wheels
+      delegate_to: localhost
+      become: false
+    - name: Require both complete packages
+      ansible.builtin.assert:
+        that: operations_wheels.matched == 2
+    - name: Hash the exact wheel artifacts on the controller
+      ansible.builtin.stat:
+        path: '{{ item.path }}'
+        checksum_algorithm: sha256
+      loop: '{{ operations_wheels.files }}'
+      register: operations_hashes
+      delegate_to: localhost
+      become: false
+    - name: Create the recoverable artifact directory
+      ansible.builtin.file:
+        path: /opt/keyholder/releases/operations
+        state: directory
+        owner: root
+        group: root
+        mode: '0700'
+    - name: Transfer the complete packages
+      ansible.builtin.copy:
+        src: '{{ item.item.path }}'
+        dest: '/opt/keyholder/releases/operations/{{ item.item.path | basename }}'
+        owner: root
+        group: root
+        mode: '0600'
+      loop: '{{ operations_hashes.results }}'
+    - name: Record pinned local artifacts for offline installation and recovery
+      ansible.builtin.copy:
+        dest: /opt/keyholder/releases/operations/requirements.txt
+        owner: root
+        group: root
+        mode: '0600'
+        content: |
+          {% for item in operations_hashes.results %}
+          /opt/keyholder/releases/operations/{{ item.item.path | basename }} --hash=sha256:{{ item.stat.checksum }}
+          {% endfor %}
+    - name: Install only the complete verified local packages
+      ansible.builtin.import_tasks: '{{ role_path }}/tasks/operations-runtime.yml'
+    always:
+    - name: Remove the temporary controller build directory
+      ansible.builtin.file:
+        path: '{{ operations_build.path }}'
+        state: absent
+      delegate_to: localhost
+      become: false

@@ -1,0 +1,11 @@
+[Unit]
+Description=Twice-daily encrypted off-server recovery backup
+
+[Timer]
+OnCalendar=*-*-* 02,14:00:00 UTC
+Persistent=true
+AccuracySec=1min
+Unit=keyholder-recovery.service
+
+[Install]
+WantedBy=timers.target

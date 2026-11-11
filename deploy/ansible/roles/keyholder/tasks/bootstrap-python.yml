@@ -1,0 +1,53 @@
+- name: Require deliberate empty-host bootstrap before package changes
+  ansible.builtin.assert:
+    that:
+    - not ansible_check_mode
+    - (recovery_target_is_disposable | default(false) | bool) or (host_target_is_empty | default(false) | bool)
+    fail_msg: Select an explicitly disposable recovery target or reviewed empty host.
+- name: Check initial administrative access without Python
+  ansible.builtin.raw: |
+    if [ "$(id -u)" = 0 ] || command -v sudo >/dev/null 2>&1; then
+      exit 0
+    fi
+    echo 'Initial access needs root SSH or working privilege escalation. Python and sudo will be installed automatically after root access is available.' >&2
+    exit 1
+  become: false
+  changed_when: false
+  when: ansible_become_method | default('sudo') == 'sudo'
+- name: Bootstrap native Python and sudo without requiring target Python
+  ansible.builtin.raw: |
+    set -eu
+    . /etc/os-release
+    case "$ID:$VERSION_ID:$(uname -m)" in
+      ubuntu:22.04:x86_64) distribution=Ubuntu; release=22.04 ;;
+      ubuntu:24.04:x86_64) distribution=Ubuntu; release=24.04 ;;
+      debian:13:x86_64) distribution=Debian; release=13 ;;
+      *) echo 'Bootstrap supports Ubuntu 22.04, Ubuntu 24.04 or Debian 13 on amd64.' >&2; exit 1 ;;
+    esac
+    expected_distribution={{ keyholder_expected_distribution | default('') | quote }}
+    expected_version={{ keyholder_expected_version | default('') | string | quote }}
+    if [ -n "$expected_distribution" ] && [ "$distribution" != "$expected_distribution" ]; then
+      echo 'Distribution does not match the environment pin.' >&2; exit 1
+    fi
+    if [ -n "$expected_version" ] && [ "$release" != "$expected_version" ]; then
+      echo 'Release does not match the environment pin.' >&2; exit 1
+    fi
+    if [ ! -x /usr/bin/python3 ] || ! command -v sudo >/dev/null 2>&1; then
+      for path in /var/lib/marzban/db.sqlite3 /opt/marzban-node/main.py /var/lib/keyholder-bootstrap; do
+        if [ -e "$path" ]; then
+          echo 'Refusing prerequisite bootstrap over an existing installation.' >&2; exit 1
+        fi
+      done
+      if command -v docker >/dev/null 2>&1; then
+        if [ -n "$(docker ps -aq)" ]; then
+          echo 'Refusing prerequisite bootstrap on an existing container host.' >&2; exit 1
+        fi
+      fi
+      apt-get -o APT::Update::Error-Mode=any update
+      DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=120 install -y --no-install-recommends python3 sudo
+      echo KEYHOLDER_PREREQUISITES_INSTALLED
+    fi
+  register: keyholder_python_bootstrap
+  changed_when: '''KEYHOLDER_PREREQUISITES_INSTALLED'' in keyholder_python_bootstrap.stdout'
+- name: Gather facts after Python is available
+  ansible.builtin.setup: null

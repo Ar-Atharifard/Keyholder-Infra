@@ -1,0 +1,91 @@
+- name: Check the restricted domestic observer
+  ansible.builtin.command:
+    argv:
+    - ssh
+    - -F
+    - /etc/keyholder/domestic-monitor.ssh
+    - domestic
+    - status
+  register: paired_observer
+  failed_when: false
+  changed_when: false
+  no_log: true
+- name: Require authenticated observer access
+  ansible.builtin.assert:
+    that: paired_observer.rc == 0
+    fail_msg: 'Observer SSH failed (exit {{ paired_observer.rc }}). Check the pinned host key, source restriction, authorized key and effective AllowUsers policy; raw output is withheld.'
+- name: Verify trusted subscription TLS on the replacement
+  ansible.builtin.command:
+    argv:
+    - curl
+    - --noproxy
+    - '*'
+    - --silent
+    - --show-error
+    - --output
+    - /dev/null
+    - --write-out
+    - '%{http_code}'
+    - --connect-timeout
+    - '5'
+    - --max-time
+    - '15'
+    - --resolve
+    - '{{ replacement_subscription_host }}:443:{{ replacement_domestic_ipv4 }}'
+    - https://{{ replacement_subscription_host }}/s/invalid
+  register: replacement_tls
+  changed_when: false
+  failed_when: replacement_tls.rc != 0 or replacement_tls.stdout != '404'
+- name: Test exported domestic profiles through mutually available public address families
+  ansible.builtin.command:
+    argv: '{{ ["/opt/keyholder-admin/bin/python", "-m", "scripts.proxy_probe", "--profile-prefix", "IR | ", "--domestic-prefix", "IR | ", "--state", "/var/lib/keyholder-recovery/replacement-probes.json", "--accept-address"] + replacement_probe_addresses }}'
+  changed_when: false
+- name: Verify public subscription DNS matches the configured domestic addresses
+  ansible.builtin.command:
+    argv: '{{ ["/usr/bin/python3", "-c", "import socket,ipaddress,sys; actual={str(ipaddress.ip_address(r[4][0])) for r in socket.getaddrinfo(sys.argv[1],443)}; expected={str(ipaddress.ip_address(a)) for a in sys.argv[2:]}; assert str(ipaddress.ip_address(sys.argv[2])) in actual and actual <= expected", replacement_subscription_host] + replacement_domestic_addresses }}'
+  register: replacement_dns
+  retries: 60
+  delay: 5
+  until: replacement_dns.rc == 0
+  changed_when: false
+- name: Report IPv6 external probe boundary for a mixed-family pair
+  ansible.builtin.debug:
+    msg: Domestic IPv6 listeners are checked on the domestic host. This IPv4-only foreign host cannot verify their external IPv6 path; test that path from an IPv6-capable client before claiming IPv6 public acceptance.
+  when: replacement_domestic_ipv6 | length > 0 and replacement_foreign_ipv6 | length == 0
+- name: Provision the paired operational jobs before testing them
+  ansible.builtin.import_tasks: '{{ role_path }}/tasks/paired-jobs.yml'
+- name: Run the normal exported-profile monitor after DNS cutover
+  ansible.builtin.systemd_service:
+    name: keyholder-proxy-probe.service
+    state: started
+- name: Read the post-cutover profile check
+  ansible.builtin.slurp:
+    src: /var/lib/keyholder-monitor/proxy.json
+  register: replacement_profile_report
+- name: Require working exported profiles before enabling operational jobs
+  ansible.builtin.assert:
+    that: (replacement_profile_report.content | b64decode | from_json).healthy
+    fail_msg: Profile checks failed; inspect /var/lib/keyholder-monitor/proxy.json before enabling jobs.
+- name: Record accepted operational handover
+  ansible.builtin.set_fact:
+    recovery_activate_jobs: true
+    recovery_old_writers_stopped: true
+    recovery_cutover_validated: true
+- name: Enable the existing production jobs without another deployment command
+  ansible.builtin.include_tasks: '{{ role_path }}/tasks/activate-jobs.yml'
+- name: Verify the first encrypted paired backup before completing deployment
+  ansible.builtin.script:
+    cmd: '{{ playbook_dir }}/../../../scripts/deployment_backup.py'
+    executable: /usr/bin/python3
+  async: 3000
+  poll: 10
+  register: paired_backup_result
+  changed_when: true
+- name: Verify activated services and fresh infrastructure monitoring
+  ansible.builtin.script:
+    cmd: '{{ playbook_dir }}/../../../scripts/operations_check.py health'
+    executable: /usr/bin/python3
+  changed_when: false
+- name: Report paired deployment completion
+  ansible.builtin.debug:
+    msg: 'Pair accepted; operational jobs enabled and offsite recovery verified. {{ paired_backup_result.stdout | trim }}'
