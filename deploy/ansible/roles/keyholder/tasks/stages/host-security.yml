@@ -18,6 +18,7 @@
     path: '{{ item }}'
   loop:
   - /var/lib/marzban/db.sqlite3
+  - /var/lib/marzban/mysql/ibdata1
   - /opt/marzban-node/main.py
   - /var/lib/keyholder-bootstrap
   register: existing_host
@@ -39,6 +40,7 @@
     that: containers.stdout | trim == ''
 - name: Install missing security tools without upgrading the OS
   ansible.builtin.apt:
+    install_recommends: false
     name:
     - ufw
     - sudo

@@ -1,0 +1,17 @@
+# Upstream Marzban v0.8.4, resolved linux/amd64 manifest; lab-only SQLite fixture.
+services:
+  api:
+    networks: !reset []
+    network_mode: service:marzban
+    depends_on: [marzban]
+  marzban:
+    image: gozargah/marzban@sha256:953700b0b91b35dcd5165072fc7029fc3c5bd6ed10d644f80d7cb9a84a9a27f1
+    env_file: panel.env
+    volumes:
+      - panel-data:/var/lib/marzban
+      - ./xray.json:/var/lib/marzban/xray_config.json:ro
+    networks: [lab]
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+volumes:
+  panel-data:

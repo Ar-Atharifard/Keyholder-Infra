@@ -1,0 +1,25 @@
+- name: Verify lab prerequisites
+  ansible.builtin.import_playbook: lab-preflight.yml
+
+- name: Exercise synthetic recovery on the foreign VM
+  hosts: lab-foreign
+  become: true
+  any_errors_fatal: true
+  gather_facts: false
+  vars_files:
+  - '{{ deployment_config | default((ansible_inventory_sources[0] | dirname) ~ "/settings.yml") }}'
+  - '{{ deployment_secrets | default((ansible_inventory_sources[0] | dirname) ~ "/secrets.yml") }}'
+  tasks:
+  - name: Test capture, encrypted backup, restoration and failure boundaries
+    ansible.builtin.script:
+      cmd: '{{ playbook_dir }}/../../../tests/check_lab_recovery.py'
+      executable: /usr/bin/python3
+    register: lab_recovery_result
+    changed_when: false
+  - name: Save the synthetic recovery report on the controller
+    ansible.builtin.copy:
+      content: '{{ lab_recovery_result.stdout | trim }}'
+      dest: '{{ inventory_dir }}/recovery-report.json'
+      mode: '0600'
+    delegate_to: localhost
+    become: false

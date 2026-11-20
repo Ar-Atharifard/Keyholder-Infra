@@ -1,0 +1,191 @@
+- name: Verify disposable lab prerequisites
+  ansible.builtin.import_playbook: lab-preflight.yml
+
+- name: Prepare isolated tunnel tools on both lab VMs
+  hosts: lab_targets
+  become: true
+  gather_facts: false
+  any_errors_fatal: true
+  vars_files: &lab_config
+  - '{{ deployment_config | default((ansible_inventory_sources[0] | dirname) ~ "/settings.yml") }}'
+  - '{{ deployment_secrets | default((ansible_inventory_sources[0] | dirname) ~ "/secrets.yml") }}'
+  tasks:
+  - name: Invalidate the previous tunnel report
+    ansible.builtin.file:
+      path: '{{ inventory_dir }}/tunnels-report.json'
+      state: absent
+    run_once: true
+    delegate_to: localhost
+    become: false
+  - name: Prepare checksum-pinned lab binaries on the controller
+    ansible.builtin.command:
+      argv: ['{{ ansible_playbook_python }}', '{{ playbook_dir }}/../../../tests/lab_tunnels.py', artifacts, '{{ inventory_dir }}/artifacts']
+    register: lab_tunnel_binaries
+    run_once: true
+    delegate_to: localhost
+    become: false
+    changed_when: false
+  - name: Install the traffic probe and certificate tooling
+    ansible.builtin.apt:
+      name: [curl, openssl]
+      state: present
+  - name: Create an unprivileged account for disposable tunnel services
+    ansible.builtin.user:
+      name: keyholder-lab-tunnel
+      system: true
+      create_home: false
+      shell: /usr/sbin/nologin
+  - name: Create the dedicated group-readable fixture directory
+    ansible.builtin.file:
+      path: /var/lib/keyholder-lab-tunnels
+      state: directory
+      owner: root
+      group: keyholder-lab-tunnel
+      mode: '0750'
+  - name: Install the lab driver and unchanged production configuration generator
+    ansible.builtin.copy:
+      src: '{{ playbook_dir }}/../../../{{ item }}'
+      dest: '/var/lib/keyholder-lab-tunnels/{{ item | basename }}'
+      owner: root
+      group: keyholder-lab-tunnel
+      mode: '0640'
+    loop: [tests/lab_tunnels.py, scripts/forward_config.py, scripts/component_config.py]
+  - name: Install only the verified binaries needed by each side
+    ansible.builtin.copy:
+      src: '{{ inventory_dir }}/artifacts/{{ item }}'
+      dest: '/var/lib/keyholder-lab-tunnels/{{ item }}'
+      owner: root
+      group: keyholder-lab-tunnel
+      mode: '0755'
+    loop: '{{ ["frps", "rathole"] if inventory_hostname == "lab-domestic" else ["frpc", "rathole"] }}'
+  - name: Install the unchanged reverse-tunnel templates
+    ansible.builtin.copy:
+      src: '{{ playbook_dir }}/../../domestic/{{ item }}.toml.template'
+      dest: '/var/lib/keyholder-lab-tunnels/{{ item | replace("/", "-") }}.template'
+      owner: root
+      group: keyholder-lab-tunnel
+      mode: '0640'
+    loop: [frp/server, frp/client, rathole/server, rathole/client]
+
+- name: Generate synthetic tunnel identities on the foreign VM
+  hosts: lab-foreign
+  become: true
+  gather_facts: false
+  any_errors_fatal: true
+  vars_files: *lab_config
+  tasks:
+  - name: Extract the pinned lab core and generate private test configuration
+    ansible.builtin.command:
+      argv: [python3, /var/lib/keyholder-lab-tunnels/lab_tunnels.py, prepare, '{{ ansible_host }}', '{{ hostvars["lab-domestic"].ansible_host }}']
+    changed_when: true
+  - name: Record the extracted executable checksum
+    ansible.builtin.stat:
+      path: /var/lib/keyholder-lab-tunnels/xray
+      checksum_algorithm: sha256
+    register: lab_xray
+  - name: Transfer the pinned executable through the private controller workspace
+    ansible.builtin.fetch:
+      src: /var/lib/keyholder-lab-tunnels/xray
+      dest: '{{ inventory_dir }}/artifacts/xray-panel'
+      flat: true
+  - name: Read the synthetic client configuration and test certificate
+    ansible.builtin.slurp:
+      src: '/var/lib/keyholder-lab-tunnels/{{ item }}'
+    loop: [client.json, account.json, server.crt, frp-server.toml, rathole-server.toml, frp-server.key, frp-server.crt, frp-ca.crt]
+    register: lab_tunnel_files
+    no_log: true
+  - name: Validate foreign configurations as the actual service user
+    ansible.builtin.command:
+      argv: [/usr/sbin/runuser, -u, keyholder-lab-tunnel, --, python3, /var/lib/keyholder-lab-tunnels/lab_tunnels.py, validate, foreign]
+    changed_when: false
+
+- name: Test actual authenticated traffic across the two VMs
+  hosts: lab-domestic
+  become: true
+  gather_facts: false
+  any_errors_fatal: true
+  vars_files: *lab_config
+  vars:
+    lab_tunnel_units:
+    - {host: lab-foreign, name: tls, command: [python3, /var/lib/keyholder-lab-tunnels/lab_tunnels.py, serve]}
+    - {host: lab-foreign, name: exit, command: [/var/lib/keyholder-lab-tunnels/xray, run, -config, /var/lib/keyholder-lab-tunnels/exit.json]}
+    - {host: lab-foreign, name: server, command: [/var/lib/keyholder-lab-tunnels/xray, run, -config, /var/lib/keyholder-lab-tunnels/server.json]}
+    - {host: lab-domestic, name: client, command: [/var/lib/keyholder-lab-tunnels/xray, run, -config, /var/lib/keyholder-lab-tunnels/client.json]}
+    - {host: lab-domestic, name: frps, command: [/var/lib/keyholder-lab-tunnels/frps, -c, /var/lib/keyholder-lab-tunnels/frp-server.toml]}
+    - {host: lab-domestic, name: rathole-server, command: [/var/lib/keyholder-lab-tunnels/rathole, /var/lib/keyholder-lab-tunnels/rathole-server.toml]}
+    - {host: lab-foreign, name: frpc, command: [/var/lib/keyholder-lab-tunnels/frpc, -c, /var/lib/keyholder-lab-tunnels/frp-client.toml]}
+    - {host: lab-foreign, name: rathole-client, command: [/var/lib/keyholder-lab-tunnels/rathole, /var/lib/keyholder-lab-tunnels/rathole-client.toml]}
+  tasks:
+  - name: Install the same immutable executable on the domestic VM
+    ansible.builtin.copy:
+      src: '{{ inventory_dir }}/artifacts/xray-panel'
+      dest: /var/lib/keyholder-lab-tunnels/xray
+      owner: root
+      group: keyholder-lab-tunnel
+      mode: '0755'
+  - name: Verify executable identity across both VMs
+    ansible.builtin.stat:
+      path: /var/lib/keyholder-lab-tunnels/xray
+      checksum_algorithm: sha256
+    register: lab_domestic_xray
+  - name: Require identical pinned binaries
+    ansible.builtin.assert:
+      that: lab_domestic_xray.stat.checksum == hostvars['lab-foreign'].lab_xray.stat.checksum
+      quiet: true
+  - name: Install synthetic client credentials and the lab trust certificate
+    ansible.builtin.copy:
+      content: '{{ item.content | b64decode }}'
+      dest: '/var/lib/keyholder-lab-tunnels/{{ item.item }}'
+      owner: root
+      group: keyholder-lab-tunnel
+      mode: '0640'
+    loop: '{{ hostvars["lab-foreign"].lab_tunnel_files.results }}'
+    no_log: true
+  - name: Validate domestic configurations as the actual service user
+    ansible.builtin.command:
+      argv: [/usr/sbin/runuser, -u, keyholder-lab-tunnel, --, python3, /var/lib/keyholder-lab-tunnels/lab_tunnels.py, validate, domestic]
+    changed_when: false
+  - name: Exercise transient services and always stop them afterwards
+    block:
+    - name: Start lab-only services in dependency order without enabling them
+      ansible.builtin.command:
+        argv: '{{ ["systemd-run", "--collect", "--unit=keyholder-lab-tunnel-" ~ item.name, "-p", "User=keyholder-lab-tunnel", "-p", "Group=keyholder-lab-tunnel", "-p", "Restart=on-failure", "-p", "NoNewPrivileges=yes", "-p", "ProtectSystem=strict", "-p", "ProtectHome=yes", "-p", "PrivateTmp=yes", "-p", "MemoryMax=128M"] + item.command }}'
+      loop: '{{ lab_tunnel_units }}'
+      delegate_to: '{{ item.host }}'
+      changed_when: true
+    - name: Require repeated HTTPS traffic and incorrect-password rejection
+      ansible.builtin.command:
+        argv: [/usr/sbin/runuser, -u, keyholder-lab-tunnel, --, python3, /var/lib/keyholder-lab-tunnels/lab_tunnels.py, check]
+      changed_when: false
+    - name: Observe beyond the restart interval
+      ansible.builtin.wait_for:
+        timeout: 12
+    - name: Require sustained health without any service restarts
+      ansible.builtin.command:
+        argv: [python3, /var/lib/keyholder-lab-tunnels/lab_tunnels.py, health, '{{ item.side }}']
+      loop:
+      - {host: lab-foreign, side: foreign}
+      - {host: lab-domestic, side: domestic}
+      delegate_to: '{{ item.host }}'
+      changed_when: false
+    - name: Verify traffic again after sustained observation
+      ansible.builtin.command:
+        argv: [/usr/sbin/runuser, -u, keyholder-lab-tunnel, --, python3, /var/lib/keyholder-lab-tunnels/lab_tunnels.py, check]
+      changed_when: false
+    always:
+    - name: Stop only this exercise's temporary units on both VMs
+      ansible.builtin.command:
+        argv: [systemctl, stop, 'keyholder-lab-tunnel-{{ item.name }}.service']
+      loop: '{{ lab_tunnel_units | reverse | list }}'
+      delegate_to: '{{ item.host }}'
+      register: lab_tunnel_cleanup
+      failed_when: lab_tunnel_cleanup.rc not in [0, 5]
+      changed_when: lab_tunnel_cleanup.rc == 0
+
+  - name: Save the bounded tunnel acceptance report
+    ansible.builtin.copy:
+      content: '{{ {"passed": true, "checks": ["same_pinned_binary", "service_user_config_access", "authenticated_https", "verified_tls", "wrong_password_refused", "sustained_health", "no_restarts"], "paths": ["forward", "frp", "rathole"], "scope": "Two-VM IPv4 REALITY, FRP mTLS and rathole Noise traffic; node/HAProxy/reboot/IPv6 not tested", "xray_sha256": lab_domestic_xray.stat.checksum, "binary_sha256": hostvars["lab-foreign"].lab_tunnel_binaries.stdout | from_json} | to_nice_json }}'
+      dest: '{{ inventory_dir }}/tunnels-report.json'
+      mode: '0600'
+    delegate_to: localhost
+    become: false

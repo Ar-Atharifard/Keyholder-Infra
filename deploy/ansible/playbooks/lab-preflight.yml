@@ -1,0 +1,43 @@
+- name: Reject non-lab inventories before selecting remote hosts
+  hosts: localhost
+  connection: local
+  become: false
+  gather_facts: false
+  any_errors_fatal: true
+  vars_files:
+  - '{{ deployment_config | default((ansible_inventory_sources[0] | dirname) ~ "/settings.yml") }}'
+  tasks:
+  - name: Require exactly the two explicitly disposable lab hosts
+    ansible.builtin.assert:
+      that:
+      - lab_hosts_disposable | default(false) | bool
+      - groups['lab_targets'] | default([]) | sort == ['lab-domestic', 'lab-foreign']
+      - groups['recovery_targets'] | default([]) | length == 0
+      - groups['domestic_targets'] | default([]) | length == 0
+      fail_msg: Select the dedicated two-host lab inventory; production inventories are refused.
+      quiet: true
+
+- name: Validate isolated lab access and configuration
+  hosts: lab_targets
+  any_errors_fatal: true
+  gather_facts: false
+  become: true
+  vars_files:
+  - '{{ deployment_config | default((ansible_inventory_sources[0] | dirname) ~ "/settings.yml") }}'
+  - '{{ deployment_secrets | default((ansible_inventory_sources[0] | dirname) ~ "/secrets.yml") }}'
+  tasks:
+  - name: Require a separate disposable lab inventory
+    ansible.builtin.assert:
+      that:
+      - lab_hosts_disposable | default(false) | bool
+      - groups['recovery_targets'] | default([]) | length == 0
+      - groups['domestic_targets'] | default([]) | length == 0
+      - ansible_become_method == 'su'
+      fail_msg: Use only the dedicated lab inventory with confirmed disposable hosts.
+    become: false
+  - name: Require the root password in the private lab secrets file
+    ansible.builtin.assert:
+      that: lab_root_passwords[inventory_hostname] | default('') | length > 0
+      fail_msg: Fill this VM's root password in .private/lab/secrets.yml; never send it in chat.
+      quiet: true
+    become: false

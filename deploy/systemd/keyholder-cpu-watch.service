@@ -1,0 +1,22 @@
+[Unit]
+Description=Record CPU, storage wait and active process usage
+ConditionPathExists=/usr/bin/pidstat
+
+[Service]
+Type=oneshot
+Environment=LC_ALL=C TZ=UTC
+ExecStart=/usr/bin/sar -u ALL -q -d 1 1
+ExecStart=/usr/bin/pidstat -u -d -h 5 1
+StandardOutput=append:/var/log/keyholder-cpu/watch.log
+StandardError=journal
+LogsDirectory=keyholder-cpu
+LogsDirectoryMode=0700
+UMask=0077
+Nice=10
+MemoryMax=64M
+TasksMax=16
+TimeoutStartSec=20
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict

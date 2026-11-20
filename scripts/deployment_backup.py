@@ -13,7 +13,9 @@ def run(argv: list[str], timeout: int = 90) -> bytes:
 
 def verify_inventory(config: dict, manifest: dict) -> None:
     captured = {item["path"] for item in manifest["files"]}
-    required = set(config.get("files", {})) | set(config.get("sqlite", {}))
+    required = (
+        set(config.get("files", {})) | set(config.get("sqlite", {})) | set(config.get("mysql", {}))
+    )
     if not required <= captured:
         raise ValueError("Required recovery files missing")
     for prefix in config.get("trees", {}):

@@ -1,0 +1,25 @@
+name: keyholder-lab
+services:
+  api:
+    image: keyholder-lab-core
+    env_file: .env
+    volumes: ['data:/data']
+    networks: [lab]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+  upstream:
+    image: keyholder-lab-core
+    env_file: .env
+    command: [/app/.venv/bin/python, /fixture.py]
+    volumes: ['./upstream.py:/fixture.py:ro']
+    networks: [lab]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+networks:
+  lab:
+    internal: true
+volumes:
+  data:

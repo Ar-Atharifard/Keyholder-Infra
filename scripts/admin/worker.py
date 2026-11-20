@@ -11,6 +11,7 @@ from urllib.error import HTTPError
 from urllib.parse import quote
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
+from keyholder.backends.base import UpstreamError
 from keyholder.profile_types import DEFAULT_PROFILES, SUPPORTED_KINDS
 
 DEFAULT_KINDS: list[str] = list(DEFAULT_PROFILES)
@@ -183,7 +184,13 @@ def _execute(operation: str, args: dict[str, Any]) -> Any:
         "user-usage",
         "user-reset-usage",
     }:
-        return asyncio.run(panel_operation(operation, args))
+        try:
+            return asyncio.run(panel_operation(operation, args))
+        except (UpstreamError, PermissionError) as error:
+            raise OperatorError(
+                "Panel request failed or timed out. Check the user's state before retrying; "
+                "a change may already have been applied."
+            ) from error
     if operation == "doctor":
         import sqlite3
 

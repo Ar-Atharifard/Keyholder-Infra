@@ -8,11 +8,15 @@
     fail_msg: Use an explicitly selected empty supported VM or new VPS.
 - name: Check for existing application data
   ansible.builtin.stat:
-    path: /var/lib/marzban/db.sqlite3
+    path: '{{ item }}'
+  loop:
+  - /var/lib/marzban/db.sqlite3
+  - /var/lib/marzban/mysql/ibdata1
   register: existing_marzban
 - name: Refuse bootstrap over an existing service
   ansible.builtin.assert:
-    that: not existing_marzban.stat.exists
+    that: not item.stat.exists
+  loop: '{{ existing_marzban.results }}'
 - name: Refuse bootstrap on a host with running containers
   ansible.builtin.command:
     argv:
@@ -28,7 +32,8 @@
     fail_msg: Bootstrap is only for a new empty host; existing containers were detected.
 - name: Install small host prerequisites
   ansible.builtin.apt:
-    name: '{{ keyholder_bootstrap_packages | default(["ca-certificates", "python3", "python3-venv", "restic", "curl"])
+    install_recommends: false
+    name: '{{ keyholder_bootstrap_packages | default(["ca-certificates", "python3", "python3-venv", "restic", "curl", "sysstat"])
       }}'
     state: present
     update_cache: true
@@ -38,10 +43,14 @@
     path: /etc/apt/keyrings
     state: directory
     mode: '0755'
-- name: Download Docker repository signing key over HTTPS
+- name: Install the verified Docker repository signing key
   ansible.builtin.get_url:
     url: https://download.docker.com/linux/{{ keyholder_platform.docker_distribution }}/gpg
     dest: /etc/apt/keyrings/docker.asc
+    # Docker publishes the same key at its Debian and Ubuntu endpoints.
+    checksum: sha256:1500c1f56fa9e26b9b8f42452a553675796ade0807cdce11975eb98170b3a570
+    owner: root
+    group: root
     mode: '0644'
 - name: Configure Docker upstream repository in deb822 format
   ansible.builtin.template:
@@ -58,10 +67,12 @@
     state: absent
 - name: Install Docker and Compose plugin
   ansible.builtin.apt:
+    install_recommends: false
     name: '{{ keyholder_docker_packages | default(["docker-ce", "docker-ce-cli", "containerd.io", "docker-compose-plugin"])
       }}'
     state: present
     update_cache: true
+    cache_valid_time: '{{ keyholder_apt_cache_valid_time | default(3600) }}'
 - name: Start Docker on this new target only
   ansible.builtin.systemd_service:
     name: docker
@@ -89,6 +100,7 @@
   loop:
   - recovery.py
   - backup_database.py
+  - mysql_database.py
   - storage_budget.py
 - name: Install recovery command
   ansible.builtin.copy:

@@ -34,7 +34,7 @@
     that:
       - keyholder_repository_errors | length == 0
     fail_msg: >-
-      Fill or correct these fields in .private/secrets.yml: {{ keyholder_repository_errors | join(', ') }}.
+      Fill or correct these fields in secrets.yml beside the inventory: {{ keyholder_repository_errors | join(', ') }}.
       Use the existing repository password; do not create a new repository or change its password.
       Placeholder, empty and multiline values are rejected. Credential values are never printed.
     quiet: true

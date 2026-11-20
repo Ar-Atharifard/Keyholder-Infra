@@ -1,5 +1,6 @@
 - name: Ensure native isolated Python support
   ansible.builtin.apt:
+    install_recommends: false
     name: [python3, python3-venv]
     state: present
 - name: Create the complete operations package environment

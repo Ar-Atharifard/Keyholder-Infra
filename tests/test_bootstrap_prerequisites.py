@@ -11,6 +11,135 @@ import yaml
 ROOT = Path(__file__).parents[1]
 
 
+@pytest.mark.parametrize(
+    ("playbook", "groups"),
+    [
+        ("rehearsal", {"lab_targets": ["lab-foreign", "lab-domestic"]}),
+        ("foreign", {"domestic_targets": ["replacement-domestic"]}),
+        ("foreign-cutover", {"domestic_targets": ["replacement-domestic"]}),
+        ("domestic", {"recovery_targets": ["replacement-foreign"]}),
+    ],
+)
+def test_deployment_rejects_missing_required_targets_before_ssh(tmp_path, playbook, groups):
+    import os
+    import shutil
+
+    controller = os.environ.get("ANSIBLE_PLAYBOOK") or shutil.which("ansible-playbook")
+    if not controller:
+        pytest.skip("Pinned controller required")
+    inventory = {group: {"hosts": dict.fromkeys(hosts, {})} for group, hosts in groups.items()}
+    (tmp_path / "inventory.yml").write_text(yaml.safe_dump(inventory))
+    (tmp_path / "settings.yml").write_text("{}\n")
+    (tmp_path / "secrets.yml").write_text("{}\n")
+    result = subprocess.run(
+        [
+            controller,
+            "-i",
+            str(tmp_path / "inventory.yml"),
+            str(ROOT / f"deploy/ansible/playbooks/{playbook}.yml"),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        env={**os.environ, "ANSIBLE_LOCAL_TEMP": str(tmp_path / "ansible")},
+    )
+    assert result.returncode != 0
+    assert "Use the matching inventory" in result.stdout
+    assert "unreachable=0" in result.stdout
+
+
+@pytest.mark.parametrize("option", ["--limit=localhost", "-llocalhost", "--lim=localhost"])
+def test_launcher_refuses_limit_before_ansible_can_skip_preflight(option):
+    result = subprocess.run(
+        [str(ROOT / "deploy/ansible/run"), "lab", option], capture_output=True, text=True
+    )
+    assert result.returncode == 2
+    assert "Do not use --limit" in result.stderr
+
+
+def test_lab_preflight_rejects_non_lab_inventory_instead_of_silently_skipping(
+    tmp_path: Path,
+) -> None:
+    import os
+    import shutil
+
+    controller = os.environ.get("ANSIBLE_PLAYBOOK") or shutil.which("ansible-playbook")
+    if not controller:
+        pytest.skip("Pinned controller required")
+    (tmp_path / "inventory.yml").write_text("all:\n  hosts:\n    unrelated-host:\n")
+    (tmp_path / "settings.yml").write_text("lab_hosts_disposable: true\n")
+    (tmp_path / "secrets.yml").write_text("{}\n")
+    result = subprocess.run(
+        [
+            controller,
+            "-i",
+            str(tmp_path / "inventory.yml"),
+            str(ROOT / "deploy/ansible/playbooks/lab-preflight.yml"),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        env={**os.environ, "ANSIBLE_LOCAL_TEMP": str(tmp_path / "ansible")},
+    )
+    assert result.returncode != 0
+    assert "dedicated two-host lab inventory" in result.stdout
+    assert "unreachable=0" in result.stdout
+
+
+def test_application_fixture_has_no_published_ports_or_external_network() -> None:
+    fixture = yaml.safe_load((ROOT / "deploy/fixtures/application.compose.yml").read_text())
+    assert fixture["networks"]["lab"]["internal"] is True
+    for service in fixture["services"].values():
+        assert service["networks"] == ["lab"]
+        assert not service.get("ports")
+        assert "network_mode" not in service
+
+
+def test_panel_fixture_shares_only_the_isolated_panel_namespace() -> None:
+    class ComposeLoader(yaml.SafeLoader):
+        pass
+
+    ComposeLoader.add_constructor("!reset", lambda loader, node: loader.construct_sequence(node))
+    fixture = yaml.load(
+        (ROOT / "deploy/fixtures/marzban.compose.yml").read_text(), Loader=ComposeLoader
+    )
+    assert fixture["services"]["api"]["network_mode"] == "service:marzban"
+    assert fixture["services"]["marzban"]["networks"] == ["lab"]
+    assert not any(service.get("ports") for service in fixture["services"].values())
+
+
+@pytest.mark.parametrize("action", ["lab", "foreign", "domestic", "rehearsal"])
+@pytest.mark.parametrize("operation", ["recovery", "application", "offhost", "marzban", "tunnels"])
+def test_recovery_exercise_is_available_only_to_lab(
+    tmp_path: Path, action: str, operation: str
+) -> None:
+    import shutil
+
+    root = tmp_path / "workspace"
+    deploy = root / "deploy/ansible"
+    deploy.mkdir(parents=True)
+    shutil.copy2(ROOT / "deploy/ansible/run", deploy / "run")
+    for environment in ("production", "lab", "rehearsal"):
+        folder = root / ".private" / environment
+        folder.mkdir(parents=True)
+        for name in ("inventory", "settings", "secrets"):
+            (folder / (name + ".yml")).write_text("fixture: true\n")
+    runner = root / ".private/ansible-venv/bin/ansible-playbook"
+    runner.parent.mkdir(parents=True)
+    runner.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
+    runner.chmod(0o755)
+    result = subprocess.run(
+        [str(deploy / "run"), action, "--" + operation], capture_output=True, text=True
+    )
+    assert (result.returncode == 0) == (action == "lab")
+    if action == "lab":
+        assert str(root / ".private/lab/inventory.yml") in result.stdout
+        assert (
+            "lab-" + ("application" if operation == "marzban" else operation) + ".yml"
+            in result.stdout
+        )
+
+
 def test_raw_bootstrap_renders_valid_shell_with_quoted_environment_pins() -> None:
     tasks = yaml.safe_load(
         (ROOT / "deploy/ansible/roles/keyholder/tasks/bootstrap-python.yml").read_text()
@@ -38,8 +167,10 @@ def test_rehearsal_launcher_uses_native_inventory_without_prompts(tmp_path: Path
     runner.parent.mkdir(parents=True)
     runner.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
     runner.chmod(0o755)
-    for name in ("vm", "deployment", "secrets"):
-        (private / (name + ".yml")).write_text("fixture: true\n")
+    environment = private / "rehearsal"
+    environment.mkdir()
+    for name in ("inventory", "settings", "secrets"):
+        (environment / (name + ".yml")).write_text("fixture: true\n")
     shutil.copy2(ROOT / "deploy/rehearse", deploy / "rehearse")
     shutil.copy2(ROOT / "deploy/ansible/run", deploy / "ansible/run")
     for arguments in ([], ["--check"], ["--finish"]):
@@ -47,33 +178,71 @@ def test_rehearsal_launcher_uses_native_inventory_without_prompts(tmp_path: Path
             [str(deploy / "rehearse"), *arguments], check=True, capture_output=True, text=True
         )
         args = result.stdout.splitlines()
-        assert str(private / "vm.yml") in args
+        assert str(environment / "inventory.yml") in args
         assert str(deploy / "ansible/playbooks/rehearsal.yml") in args
         assert not any(arg.startswith("--ask") for arg in args)
         if arguments:
             assert "recovery_finish_only=true" in args
         if arguments == ["--check"]:
             assert "recovery_check_only=true" in args
+    custom = private / "another-environment"
+    custom.mkdir()
+    (custom / "inventory.yml").write_text("fixture: true\n")
+    missing = subprocess.run(
+        [str(deploy / "rehearse"), str(custom / "inventory.yml"), "--check"],
+        capture_output=True,
+        text=True,
+    )
+    assert missing.returncode == 2
+    assert str(custom / "settings.yml") in missing.stderr
+    assert not missing.stdout
+    for name in ("settings", "secrets"):
+        (custom / (name + ".yml")).write_text("fixture: true\n")
+    selected = subprocess.run(
+        [str(deploy / "rehearse"), str(custom / "inventory.yml"), "--check"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert str(custom / "inventory.yml") in selected.stdout
+    assert str(environment / "inventory.yml") not in selected.stdout
 
 
-def test_local_setup_is_private_and_preserves_existing_configuration(tmp_path: Path) -> None:
+@pytest.mark.parametrize("environment", ["production", "rehearsal", "lab"])
+def test_local_setup_is_private_and_preserves_existing_configuration(
+    tmp_path: Path, environment: str
+) -> None:
     import shutil
 
     root = tmp_path / "workspace"
     examples = root / "deploy/ansible/config"
     examples.mkdir(parents=True)
-    (examples / "vm.example.yml").write_text("recovery_environment: rehearsal\n")
-    for name in ("inventory", "deployment", "secrets"):
+    for name in (
+        "inventory",
+        "vm",
+        "settings",
+        "secrets",
+        "lab-inventory",
+        "lab-settings",
+        "lab-secrets",
+        "rehearsal-settings",
+    ):
         (examples / (name + ".example.yml")).write_text("fixture: true\n")
     script = root / "deploy/setup"
     shutil.copy2(ROOT / "deploy/setup", script)
-    subprocess.run([str(script)], check=True, capture_output=True)
-    private = root / ".private"
+    subprocess.run([str(script), environment], check=True, capture_output=True)
+    private = root / ".private" / environment
     assert private.stat().st_mode & 0o777 == 0o700
-    assert (private / "vm.yml").stat().st_mode & 0o777 == 0o600
-    (private / "vm.yml").write_text("owner configuration\n")
-    subprocess.run([str(script)], check=True, capture_output=True)
-    assert (private / "vm.yml").read_text() == "owner configuration\n"
+    assert sorted(p.name for p in private.iterdir()) == [
+        "inventory.yml",
+        "secrets.yml",
+        "settings.yml",
+    ]
+    for p in private.iterdir():
+        assert p.stat().st_mode & 0o777 == 0o600
+    (private / "settings.yml").write_text("owner configuration\n")
+    subprocess.run([str(script), environment], check=True, capture_output=True)
+    assert (private / "settings.yml").read_text() == "owner configuration\n"
 
 
 @pytest.mark.parametrize(
@@ -121,8 +290,10 @@ def test_foreign_launcher_exposes_safe_preparation_and_resume(tmp_path: Path) ->
     runner.parent.mkdir(parents=True)
     runner.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
     runner.chmod(0o755)
-    for name in ("inventory", "deployment", "secrets"):
-        (private / (name + ".yml")).write_text("fixture: true\n")
+    environment = private / "production"
+    environment.mkdir()
+    for name in ("inventory", "settings", "secrets"):
+        (environment / (name + ".yml")).write_text("fixture: true\n")
     for name in ("restore-foreign", "restore-domestic"):
         shutil.copy2(ROOT / "deploy" / name, deploy / name)
     shutil.copy2(ROOT / "deploy/ansible/run", deploy / "ansible/run")
@@ -154,7 +325,7 @@ def test_foreign_cutover_rejects_unapproved_handover_before_touching_domestic(
     controller = os.environ.get("ANSIBLE_PLAYBOOK") or shutil.which("ansible-playbook")
     if not controller:
         pytest.skip("Pinned controller required")
-    plays = yaml.safe_load((ROOT / "deploy/ansible/playbooks/foreign-cutover.yml").read_text())
+    plays = yaml.safe_load((ROOT / "deploy/ansible/playbooks/foreign-cutover.yml").read_text())[1:]
     config = tmp_path / "config.yml"
     config.write_text(
         yaml.safe_dump(
@@ -204,7 +375,7 @@ def test_cutover_loads_ssh_defaults_in_every_play_with_real_inventory_options(
     controller = os.environ.get("ANSIBLE_PLAYBOOK") or shutil.which("ansible-playbook")
     if not controller:
         pytest.skip("Pinned controller required")
-    plays = yaml.safe_load((ROOT / "deploy/ansible/playbooks/foreign-cutover.yml").read_text())
+    plays = yaml.safe_load((ROOT / "deploy/ansible/playbooks/foreign-cutover.yml").read_text())[1:]
     config = tmp_path / "config.yml"
     config.write_text(
         yaml.safe_dump(

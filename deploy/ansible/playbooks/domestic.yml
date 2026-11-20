@@ -1,11 +1,15 @@
+- ansible.builtin.import_playbook: entrypoint-preflight.yml
+  vars:
+    entrypoint_rehearsal: false
+
 - name: Read observer identity from the restored foreign VPS
   hosts: recovery_targets
   become: true
   any_errors_fatal: true
   gather_facts: false
   vars_files:
-  - '{{ deployment_config | default(playbook_dir ~ ''/../../../.private/deployment.yml'') }}'
-  - '{{ deployment_secrets | default(playbook_dir ~ ''/../../../.private/secrets.yml'') }}'
+  - '{{ deployment_config | default((ansible_inventory_sources[0] | dirname) ~ ''/settings.yml'') }}'
+  - '{{ deployment_secrets | default((ansible_inventory_sources[0] | dirname) ~ ''/secrets.yml'') }}'
   vars:
     ansible_user: khadmin
     ansible_port: 2222
@@ -60,8 +64,8 @@
   any_errors_fatal: true
   gather_facts: false
   vars_files:
-  - '{{ deployment_config | default(playbook_dir ~ ''/../../../.private/deployment.yml'') }}'
-  - '{{ deployment_secrets | default(playbook_dir ~ ''/../../../.private/secrets.yml'') }}'
+  - '{{ deployment_config | default((ansible_inventory_sources[0] | dirname) ~ ''/settings.yml'') }}'
+  - '{{ deployment_secrets | default((ansible_inventory_sources[0] | dirname) ~ ''/secrets.yml'') }}'
   tasks:
   - name: Select the entrypoint scope explicitly
     ansible.builtin.set_fact:
@@ -162,8 +166,8 @@
   any_errors_fatal: true
   gather_facts: false
   vars_files:
-  - '{{ deployment_config | default(playbook_dir ~ ''/../../../.private/deployment.yml'') }}'
-  - '{{ deployment_secrets | default(playbook_dir ~ ''/../../../.private/secrets.yml'') }}'
+  - '{{ deployment_config | default((ansible_inventory_sources[0] | dirname) ~ ''/settings.yml'') }}'
+  - '{{ deployment_secrets | default((ansible_inventory_sources[0] | dirname) ~ ''/secrets.yml'') }}'
   vars:
     ansible_user: khadmin
     ansible_port: 2222

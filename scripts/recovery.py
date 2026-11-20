@@ -30,8 +30,14 @@ else:
 
 try:
     from scripts.backup_database import backup_database
+    from scripts.mysql_database import dump as dump_mysql
+    from scripts.mysql_database import load_config as mysql_config
 except ModuleNotFoundError:
     from backup_database import backup_database  # type: ignore[no-redef,import-not-found]
+    from mysql_database import dump as dump_mysql  # type: ignore[no-redef,import-not-found]
+    from mysql_database import (
+        load_config as mysql_config,  # type: ignore[no-redef,import-not-found]
+    )
 
 SCHEMA = 1
 
@@ -226,7 +232,15 @@ def discover(config: dict[str, Any]) -> dict[str, Any]:
 
 def capture(config: dict[str, Any], output: Path) -> None:
     config = {k: v for k, v in config.items() if k != "storage"}
-    if config.keys() - {"files", "trees", "sqlite", "containers", "service_id", "compose_files"}:
+    if config.keys() - {
+        "files",
+        "trees",
+        "sqlite",
+        "mysql",
+        "containers",
+        "service_id",
+        "compose_files",
+    }:
         raise ValueError("Unknown capture field")
     if config.get("containers"):
         config = discover(config)
@@ -296,6 +310,29 @@ def capture(config: dict[str, Any], output: Path) -> None:
             relative(name)
             for item in regular_tree(root):
                 add(item, str(Path(name) / item.relative_to(root)))
+        databases = []
+        for name, settings in config.get("mysql", {}).items():
+            target = output / relative(name)
+            if name in claimed:
+                raise ValueError("Overlapping database snapshot")
+            settings_name = "rootfs/" + str(Path(settings)).lstrip("/")
+            if settings_name not in claimed:
+                raise ValueError("Database settings must be included in recovery files")
+            target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            dump_mysql(mysql_config(Path(settings)), target)
+            records.append(
+                {
+                    "path": name,
+                    "sha256": digest(target),
+                    "size": target.stat().st_size,
+                    "mode": 0o600,
+                    "uid": 0,
+                    "gid": 0,
+                    "sqlite": False,
+                }
+            )
+            claimed.add(name)
+            databases.append({"dump": name, "config": settings_name})
         images = []
         projects: dict[str, list[str]] = {}
         for container in config.get("containers", []):
@@ -342,7 +379,7 @@ def capture(config: dict[str, Any], output: Path) -> None:
                 }
             )
         manifest = {
-            "schema": SCHEMA,
+            "schema": 2 if databases else SCHEMA,
             "service_id": service_id,
             "captured_at": dt.datetime.now(dt.timezone.utc).isoformat(),  # noqa: UP017
             "files": records,
@@ -352,6 +389,8 @@ def capture(config: dict[str, Any], output: Path) -> None:
                 {"name": name, "files": paths} for name, paths in projects.items()
             ],
         }
+        if databases:
+            manifest["mysql_databases"] = databases
         with (output / "manifest.json").open("x") as stream:
             json.dump(manifest, stream, indent=2)
         (output / "manifest.json").chmod(0o600)
@@ -363,7 +402,7 @@ def capture(config: dict[str, Any], output: Path) -> None:
 
 def verify(bundle: Path) -> dict[str, Any]:
     manifest = private_json(bundle / "manifest.json")
-    if manifest.get("schema") != SCHEMA:
+    if manifest.get("schema") not in {SCHEMA, 2}:
         raise ValueError("Unsupported recovery schema")
     actual = {str(p.relative_to(bundle)) for p in regular_tree(bundle)}
     declared: set[str] = {"manifest.json"}
@@ -383,6 +422,21 @@ def verify(bundle: Path) -> dict[str, Any]:
             raise ValueError("Unsafe restored permissions")
     if actual != declared:
         raise ValueError("Recovery file inventory mismatch")
+    databases = manifest.get("mysql_databases", [])
+    if bool(databases) != (manifest["schema"] == 2):
+        raise ValueError("Database recovery inventory is missing")
+    seen_databases: set[str] = set()
+    for database in databases:
+        if (
+            set(database) != {"dump", "config"}
+            or database["dump"] not in declared
+            or database["config"] not in declared
+            or not database["config"].startswith("rootfs/etc/keyholder/")
+            or not database["dump"].startswith("databases/")
+            or database["dump"] in seen_databases
+        ):
+            raise ValueError("Invalid database recovery inventory")
+        seen_databases.add(database["dump"])
     return manifest
 
 

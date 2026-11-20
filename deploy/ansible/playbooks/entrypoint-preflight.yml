@@ -1,0 +1,24 @@
+- name: Validate the inventory before selecting deployment targets
+  hosts: localhost
+  connection: local
+  become: false
+  gather_facts: false
+  any_errors_fatal: true
+  vars_files:
+  - '{{ deployment_config | default((ansible_inventory_sources[0] | dirname) ~ "/settings.yml") }}'
+  tasks:
+  - name: Require the inventory for the selected operation
+    ansible.builtin.assert:
+      that:
+      - ansible_limit | default('') == ''
+      - groups['lab_targets'] | default([]) | length == 0
+      - groups['recovery_targets'] | default([]) | length == 1
+      - >-
+        (groups['domestic_targets'] | default([]) | length == 0)
+        if (entrypoint_rehearsal | bool) else
+        (groups['recovery_targets'] == ['replacement-foreign'] and
+         groups['domestic_targets'] | default([]) == ['replacement-domestic'])
+      fail_msg: >-
+        Use the matching inventory with one recovery target for rehearsal, or the
+        replacement-foreign and replacement-domestic pair for production. Do not use --limit.
+      quiet: true

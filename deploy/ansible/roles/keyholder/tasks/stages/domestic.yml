@@ -16,6 +16,7 @@
     that: not domestic_existing.stat.exists
 - name: Install missing prerequisites without upgrading the OS
   ansible.builtin.apt:
+    install_recommends: false
     name: '{{ domestic_prerequisite_packages | default(["python3-venv", "haproxy", "ca-certificates", "curl"]) }}'
     state: present
     update_cache: true

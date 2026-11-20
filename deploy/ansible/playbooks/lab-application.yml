@@ -1,0 +1,108 @@
+- name: Verify disposable lab prerequisites
+  ansible.builtin.import_playbook: lab-preflight.yml
+
+- name: Build and test the actual application on the foreign lab VM
+  hosts: lab-foreign
+  become: true
+  any_errors_fatal: true
+  gather_facts: false
+  vars_files:
+  - '{{ deployment_config | default((ansible_inventory_sources[0] | dirname) ~ "/settings.yml") }}'
+  - '{{ deployment_secrets | default((ansible_inventory_sources[0] | dirname) ~ "/secrets.yml") }}'
+  vars:
+    lab_application: '/var/lib/keyholder-lab/{{ "marzban" if lab_provider | default("http") == "marzban" else "application" }}'
+  tasks:
+  - name: Invalidate the previous application report before testing
+    ansible.builtin.file:
+      path: '{{ inventory_dir }}/{{ lab_provider | default("application") }}-report.json'
+      state: absent
+    delegate_to: localhost
+    become: false
+  - name: Allocate controller build context
+    ansible.builtin.tempfile:
+      state: directory
+    register: lab_context
+    delegate_to: localhost
+    become: false
+  - name: Transfer reviewed application build inputs only
+    block:
+    - name: Archive an explicit source allowlist without configuration or credentials
+      ansible.builtin.command:
+        argv: [tar, --exclude=__pycache__, --exclude=*.pyc, -czf, '{{ lab_context.path }}/core.tar.gz', -C, '{{ playbook_dir }}/../../../../keyholder', Dockerfile, pyproject.toml, uv.lock, README.md, LICENSE, src, migrations, alembic.ini]
+      delegate_to: localhost
+      become: false
+      changed_when: true
+    - name: Remove the previous disposable build context
+      ansible.builtin.file:
+        path: '{{ lab_application }}/build'
+        state: absent
+    - name: Create private lab application directory
+      ansible.builtin.file:
+        path: '{{ lab_application }}/build'
+        state: directory
+        mode: '0700'
+    - name: Transfer source context
+      ansible.builtin.unarchive:
+        src: '{{ lab_context.path }}/core.tar.gz'
+        dest: '{{ lab_application }}/build'
+    always:
+    - name: Remove temporary controller context
+      ansible.builtin.file:
+        path: '{{ lab_context.path }}'
+        state: absent
+      delegate_to: localhost
+      become: false
+  - name: Build the actual core Dockerfile for lab testing
+    ansible.builtin.command:
+      argv: [docker, build, --tag, keyholder-lab-core, '{{ lab_application }}/build']
+    async: 3600
+    poll: 15
+    changed_when: true
+  - name: Install synthetic test provider
+    ansible.builtin.copy:
+      src: '{{ playbook_dir }}/../../../tests/lab_upstream.py'
+      dest: '{{ lab_application }}/upstream.py'
+      mode: '0644'
+  - name: Install isolated lab Compose definition
+    ansible.builtin.copy:
+      src: '{{ playbook_dir }}/../../fixtures/application.compose.yml'
+      dest: '{{ lab_application }}/compose.yml'
+      mode: '0600'
+  - name: Install the pinned Marzban fixture definition
+    ansible.builtin.copy:
+      src: '{{ playbook_dir }}/../../fixtures/marzban.compose.yml'
+      dest: '{{ lab_application }}/marzban.compose.yml'
+      mode: '0600'
+    when: lab_provider | default('http') == 'marzban'
+  - name: Detect an already verified immutable panel image
+    ansible.builtin.command:
+      argv: [docker, image, inspect, 'gozargah/marzban@sha256:953700b0b91b35dcd5165072fc7029fc3c5bd6ed10d644f80d7cb9a84a9a27f1']
+    register: lab_panel_image
+    failed_when: false
+    changed_when: false
+    no_log: true
+    when: lab_provider | default('http') == 'marzban'
+  - name: Download the immutable lab panel image before running tests
+    ansible.builtin.command:
+      argv: [docker, pull, 'gozargah/marzban@sha256:953700b0b91b35dcd5165072fc7029fc3c5bd6ed10d644f80d7cb9a84a9a27f1']
+    async: 3600
+    poll: 15
+    register: lab_panel_pull
+    retries: 3
+    delay: 5
+    until: lab_panel_pull.rc == 0
+    changed_when: true
+    when: lab_provider | default('http') == 'marzban' and lab_panel_image.rc != 0
+  - name: Run application API, capture and restoration checks
+    ansible.builtin.script:
+      cmd: '{{ playbook_dir }}/../../../tests/check_lab_application.py {{ lab_application }}'
+      executable: /usr/bin/python3
+    register: lab_application_result
+    changed_when: true
+  - name: Save application integration results
+    ansible.builtin.copy:
+      content: '{{ lab_application_result.stdout | trim }}'
+      dest: '{{ inventory_dir }}/{{ lab_provider | default("application") }}-report.json'
+      mode: '0600'
+    delegate_to: localhost
+    become: false

@@ -53,7 +53,7 @@ docker stop keyholder-api-1
 
 ## 3. Restore the prepared foreign VPS
 
-On your COMPUTER, from `keyholder-infra`, edit `.private/deployment.yml`:
+On your COMPUTER, from `keyholder-infra`, edit `.private/production/settings.yml`:
 
 ```yaml
 recovery_snapshot: FULL_FINAL_SNAPSHOT_ID
@@ -76,7 +76,7 @@ failed stage first. Bots and scheduled jobs remain disabled after this command.
 Update only DNS/origin records that point to the OLD foreign addresses, using the
 new foreign addresses. Keep domestic/subscription addresses unchanged. Preserve
 existing Cloudflare proxy modes, hostname/path identities and certificates.
-In `.private/deployment.yml`, set `deployment_cutover_approved: true`, then:
+In `.private/production/settings.yml`, set `deployment_cutover_approved: true`, then:
 
 ```sh
 ./deploy/restore-foreign --cutover

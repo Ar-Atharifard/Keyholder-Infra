@@ -342,3 +342,35 @@ def test_conntrack_pressure_has_own_rule_and_metrics(
     assert "conntrack:critical" in alerts
     assert monitor.rule_for_key("conntrack:critical") == "host.conntrack"
     assert monitor.severity_for_key("conntrack:critical") == "critical"
+
+
+def test_mysql_user_monitoring_uses_same_alert_policy(tmp_path, monkeypatch):
+    from scripts import mysql_database
+
+    calls = []
+
+    def query(settings, sql):
+        calls.append(sql)
+        if "AVG(hourly_traffic)" in sql:
+            return [{"user_id": "1", "baseline": "100"}]
+        return [
+            {
+                "id": "1",
+                "username": "alice",
+                "status": "limited",
+                "used_traffic": "100",
+                "data_limit": "100",
+                "expire": None,
+            }
+        ]
+
+    monkeypatch.setattr(mysql_database, "load_config", lambda path: {})
+    monkeypatch.setattr(mysql_database, "query", query)
+    settings = config(tmp_path / "unused.sqlite3")
+    settings["marzban_mysql_config"] = "/etc/keyholder/panel-database.json"
+    alerts, counters = monitor.user_alerts(settings, {}, dt.datetime(2026, 1, 1, tzinfo=dt.UTC))
+    assert counters == {"1": 100}
+    assert set(alerts) == {"user:1:account"}
+    assert "quota exhausted" in alerts["user:1:account"]
+    assert "INTERVAL 7 DAY" in calls[1]
+    assert not (tmp_path / "unused.sqlite3").exists()

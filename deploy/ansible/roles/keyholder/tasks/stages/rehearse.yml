@@ -4,8 +4,8 @@
     - recovery_target_is_disposable | bool
     - recovery_environment == 'rehearsal'
     - ansible_facts.virtualization_role == 'guest'
-    - recovery_compose_projects | length == 3
-    - recovery_compose_projects | map(attribute='name') | list | sort == ['braavos-gateway', 'keyholder', 'marzban']
+    - recovery_compose_projects | length in [3, 4]
+    - recovery_compose_projects | map(attribute='name') | reject('equalto', 'keyholder-database') | list | sort == ['braavos-gateway', 'keyholder', 'marzban']
 - name: Keep restored listeners on VM loopback
   ansible.builtin.command:
     argv:
@@ -30,8 +30,14 @@
       text = re.sub(r'(\blisten\s+)(\d+)(?=[\s;])', r'\g<1>127.0.0.1:\2', text)
       nginx.write_text(text)
       # A rehearsal must not connect a restored node identity to production.
-      with sqlite3.connect('/var/lib/marzban/db.sqlite3') as db:
-          db.execute("UPDATE nodes SET status='disabled'")
+      if Path('/etc/keyholder/panel-database.json').exists():
+          import sys
+          sys.path.insert(0, '/usr/local/lib/keyholder-recovery')
+          from mysql_database import load_config, query
+          query(load_config(), "UPDATE nodes SET status='disabled'")
+      else:
+          with sqlite3.connect('file:/var/lib/marzban/db.sqlite3?mode=rw', uri=True) as db:
+              db.execute("UPDATE nodes SET status='disabled'")
   changed_when: true
   no_log: true
 - name: Create rehearsal overrides with explicit restart policy
@@ -47,6 +53,7 @@
     restart_policy: '{{ "unless-stopped" if recovery_rehearsal_persist | default(false) | bool else "no" }}'
     rehearsal_services:
       marzban: marzban
+      keyholder-database: mariadb
       keyholder: api
       braavos-gateway: gateway
   loop: '{{ recovery_compose_projects }}'

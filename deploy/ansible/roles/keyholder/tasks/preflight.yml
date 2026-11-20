@@ -9,7 +9,7 @@
   ansible.builtin.assert:
     that:
     - deployment_empty_hosts_confirmed | bool
-    fail_msg: 'Set deployment_empty_hosts_confirmed: true in .private/deployment.yml only after confirming this
+    fail_msg: 'Set deployment_empty_hosts_confirmed: true in settings.yml beside the inventory only after confirming this
       is the intended empty, disposable VM/VPS.'
     quiet: true
 - name: Validate the entrypoint environment
@@ -38,7 +38,7 @@
   ansible.builtin.assert:
     that:
     - deployment_ssh_private_key_file is match('^/')
-    fail_msg: Set deployment_ssh_private_key_file in .private/deployment.yml to the absolute private-key path on
+    fail_msg: Set deployment_ssh_private_key_file in settings.yml beside the inventory to the absolute private-key path on
       your computer.
     quiet: true
 - name: Require declared production handover
@@ -48,7 +48,7 @@
     - deployment_policy_reviewed | bool
     - (deployment_old_foreign_stopped | bool) or (foreign_prepare_only | default(false) | bool)
     fail_msg: Complete console/policy review and stop the old foreign writers, then declare those completed actions
-      in .private/deployment.yml.
+      in settings.yml beside the inventory.
     quiet: true
   when: recovery_environment == 'production'
 - name: Validate the configured production network
@@ -58,7 +58,7 @@
   ansible.builtin.assert:
     that:
     - recovery_snapshot is match('^[0-9a-f]{64}$')
-    fail_msg: Set recovery_snapshot to the full 64-character snapshot ID in .private/deployment.yml. latest is allowed
+    fail_msg: Set recovery_snapshot to the full 64-character snapshot ID in settings.yml beside the inventory. latest is allowed
       only for rehearsal.
     quiet: true
   when: recovery_environment == 'production' and not (foreign_prepare_only | default(false) | bool)
@@ -66,7 +66,7 @@
   ansible.builtin.assert:
     that:
     - recovery_snapshot is string and (recovery_snapshot == 'latest' or recovery_snapshot is match('^[0-9a-f]{64}$'))
-    fail_msg: 'Set recovery_snapshot: latest in .private/deployment.yml for this VM, or supply a full 64-character
+    fail_msg: 'Set recovery_snapshot: latest in settings.yml beside the inventory for this VM, or supply a full 64-character
       snapshot ID. The example CHANGE_ME value cannot be restored.'
     quiet: true
   when: recovery_environment == 'rehearsal'

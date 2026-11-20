@@ -1,0 +1,11 @@
+[client]
+remote_addr = "DOMESTIC_IPV4:24430"
+default_token = "REPLACE_TOKEN"
+
+[client.transport]
+type = "noise"
+[client.transport.noise]
+remote_public_key = "REPLACE_PUBLIC_KEY"
+
+[client.services.foreign_exit]
+local_addr = "127.0.0.1:19981"

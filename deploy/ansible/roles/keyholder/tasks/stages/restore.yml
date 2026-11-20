@@ -10,11 +10,15 @@
     - recovery_bundle.startswith('/var/lib/keyholder-recovery/')
 - name: Refuse restoration over live Marzban data
   ansible.builtin.stat:
-    path: /var/lib/marzban/db.sqlite3
+    path: '{{ item }}'
+  loop:
+  - /var/lib/marzban/db.sqlite3
+  - /var/lib/marzban/mysql/ibdata1
   register: existing_db
 - name: Guard database overwrite
   ansible.builtin.assert:
-    that: not existing_db.stat.exists
+    that: not item.stat.exists
+  loop: '{{ existing_db.results }}'
 - name: Verify and stage bundle without writing into the live filesystem
   ansible.builtin.command:
     argv:
@@ -42,7 +46,7 @@
   no_log: true
 - name: Keep reviewed project dependency order
   ansible.builtin.set_fact:
-    recovery_compose_projects: '{{ (recovery_project_order | default([''marzban'', ''keyholder'', ''braavos-gateway'']))
+    recovery_compose_projects: '{{ (recovery_project_order | default([''keyholder-database'', ''marzban'', ''keyholder'', ''braavos-gateway'']))
       | select(''in'', recovery_compose_projects | map(attribute=''name'') | list) | map(''extract'', dict(recovery_compose_projects
       | map(attribute=''name'') | zip(recovery_compose_projects))) | list }}'
   when: recovery_manifest.compose_projects | default([]) | length > 0
@@ -57,7 +61,7 @@
 - name: Validate explicitly permitted application roots
   ansible.builtin.assert:
     that:
-    - item is match('^(etc/keyholder|etc/keyholder-rathole|etc/keyholder-foreign-exit|etc/keyholder-frp|etc/keyholder-forward|opt/keyholder/releases|opt/marzban|opt/braavos-gateway|srv/keyholder|srv/keyholder-releases|usr/local/bin/rathole|usr/local/bin/frpc|usr/local/bin/lego|usr/local/lib/keyholder-admin|usr/local/lib/keyholder-recovery|usr/local/libexec/keyholder|usr/local/sbin/keyholder-recovery|var/lib/marzban|var/lib/keyholder-monitor|var/lib/keyholder-management-bot)$')
+    - item is match('^(etc/logrotate.d|etc/keyholder|etc/keyholder-rathole|etc/keyholder-foreign-exit|etc/keyholder-frp|etc/keyholder-forward|opt/keyholder/releases|opt/marzban|opt/braavos-gateway|srv/keyholder|srv/keyholder-releases|usr/local/bin/rathole|usr/local/bin/frpc|usr/local/bin/lego|usr/local/lib/keyholder-admin|usr/local/lib/keyholder-recovery|usr/local/libexec/keyholder|usr/local/sbin/keyholder-recovery|var/lib/marzban|var/lib/keyholder-monitor|var/lib/keyholder-management-bot)$')
   loop: '{{ recovery_rootfs_paths }}'
 - name: Create destination application directories
   ansible.builtin.file:
@@ -86,6 +90,20 @@
   - not (recovery_keep_repository_credentials | default(false) | bool) or item.path not in ['rootfs/etc/keyholder/recovery.env',
     'rootfs/etc/keyholder/recovery-password']
   no_log: true
+# Portable SQLite snapshots use DELETE mode; restore WAL before panel jobs start.
+- name: Enable concurrent reads on the restored Marzban database
+  ansible.builtin.command:
+    argv:
+    - /usr/bin/python3
+    - -c
+    - |
+      import sqlite3
+      with sqlite3.connect('file:/var/lib/marzban/db.sqlite3?mode=rw', uri=True) as db:
+          print(db.execute('PRAGMA journal_mode').fetchone()[0])
+          assert db.execute('PRAGMA journal_mode=WAL').fetchone()[0] == 'wal'
+  when: recovery_manifest.mysql_databases | default([]) | length == 0
+  register: restored_panel_journal
+  changed_when: restored_panel_journal.stdout != 'wal'
 - name: Create application data volume
   ansible.builtin.command:
     argv:
@@ -104,6 +122,7 @@
   block:
   - name: Install native environment prerequisites
     ansible.builtin.apt:
+      install_recommends: false
       name: '{{ keyholder_package_python_packages | default(["python3", "python3-venv"]) }}'
       state: present
       update_cache: true
@@ -180,6 +199,24 @@
       ''--quiet''] }}'
   loop: '{{ recovery_compose_projects }}'
   changed_when: false
+  no_log: true
+- name: Start only captured database projects before restoring application data
+  ansible.builtin.command:
+    argv: '{{ [''docker'', ''compose'', ''--project-name'', item.name] + (item.files | map(''regex_replace'', ''^(.*)$'', ''--file=\1'') | list) + [''--file='' + recovery_stage + ''/'' + item.name + ''.override.json'', ''up'', ''--detach'', ''--no-build'', ''--pull'', ''never'', ''--wait'', ''--wait-timeout'', ''120''] }}'
+  loop: '{{ recovery_compose_projects }}'
+  when: item.name == 'keyholder-database' and recovery_manifest.mysql_databases | default([]) | length > 0
+  changed_when: true
+  no_log: true
+- name: Restore verified native database snapshots before any panel starts
+  ansible.builtin.command:
+    argv:
+    - /usr/bin/python3
+    - /usr/local/lib/keyholder-recovery/mysql_database.py
+    - restore-bundle
+    - --file
+    - '{{ recovery_stage }}'
+  when: recovery_manifest.mysql_databases | default([]) | length > 0
+  changed_when: true
   no_log: true
 - name: Require explicit validated startup and complete project inventory
   ansible.builtin.assert:

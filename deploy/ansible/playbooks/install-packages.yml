@@ -10,6 +10,7 @@
       public: true
   - name: Prepare native isolated Python package support
     ansible.builtin.apt:
+      install_recommends: false
       name: '{{ keyholder_package_python_packages | default(["python3", "python3-venv"]) }}'
       state: present
       update_cache: true

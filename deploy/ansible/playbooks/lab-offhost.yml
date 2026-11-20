@@ -1,0 +1,123 @@
+- name: Verify disposable lab prerequisites
+  ansible.builtin.import_playbook: lab-preflight.yml
+
+- name: Prepare a lab-only backup identity
+  hosts: lab-foreign
+  become: true
+  gather_facts: false
+  any_errors_fatal: true
+  vars_files: &lab_config
+  - '{{ deployment_config | default((ansible_inventory_sources[0] | dirname) ~ "/settings.yml") }}'
+  - '{{ deployment_secrets | default((ansible_inventory_sources[0] | dirname) ~ "/secrets.yml") }}'
+  tasks:
+  - name: Create private backup identity directory
+    ansible.builtin.file:
+      path: /var/lib/keyholder-lab/offhost
+      state: directory
+      mode: '0700'
+  - name: Generate a dedicated key without copying workstation credentials
+    ansible.builtin.command:
+      argv: [ssh-keygen, -q, -t, ed25519, -N, '', -f, /var/lib/keyholder-lab/offhost/key]
+      creates: /var/lib/keyholder-lab/offhost/key
+  - name: Read only the public backup key
+    ansible.builtin.slurp:
+      src: /var/lib/keyholder-lab/offhost/key.pub
+    register: lab_backup_key
+
+- name: Prepare restricted storage on the domestic VM
+  hosts: lab-domestic
+  become: true
+  gather_facts: false
+  any_errors_fatal: true
+  vars_files: *lab_config
+  tasks:
+  - name: Create an unprivileged lab backup account
+    ansible.builtin.user:
+      name: keyholder-lab-backup
+      home: /var/lib/keyholder-lab-backup
+      system: true
+      shell: /bin/sh
+      password_lock: true
+  - name: Create private repository and key directories
+    ansible.builtin.file:
+      path: '/var/lib/keyholder-lab-backup/{{ item }}'
+      state: directory
+      owner: keyholder-lab-backup
+      group: keyholder-lab-backup
+      mode: '0700'
+    loop: [.ssh, repos]
+  - name: Allow only forced SFTP from the foreign VM
+    ansible.builtin.copy:
+      dest: /var/lib/keyholder-lab-backup/.ssh/authorized_keys
+      content: 'restrict,from="{{ hostvars["lab-foreign"].ansible_host }}",command="internal-sftp" {{ hostvars["lab-foreign"].lab_backup_key.content | b64decode | trim }}'
+      owner: keyholder-lab-backup
+      group: keyholder-lab-backup
+      mode: '0600'
+  - name: Read the domestic host identity over the trusted controller connection
+    ansible.builtin.slurp:
+      src: /etc/ssh/ssh_host_ed25519_key.pub
+    register: lab_storage_host_key
+
+- name: Verify encrypted off-host recovery
+  hosts: lab-foreign
+  become: true
+  gather_facts: false
+  any_errors_fatal: true
+  vars_files: *lab_config
+  tasks:
+  - name: Pin the domestic storage host key
+    ansible.builtin.copy:
+      dest: /var/lib/keyholder-lab/offhost/known_hosts
+      content: '{{ hostvars["lab-domestic"].ansible_host }} {{ (hostvars["lab-domestic"].lab_storage_host_key.content | b64decode).split()[0:2] | join(" ") }}'
+      mode: '0600'
+  - name: Create private root SSH directory
+    ansible.builtin.file:
+      path: /root/.ssh
+      state: directory
+      mode: '0700'
+  - name: Configure only the lab backup alias without replacing other SSH settings
+    ansible.builtin.blockinfile:
+      path: /root/.ssh/config
+      create: true
+      mode: '0600'
+      insertbefore: BOF
+      marker: '# {mark} KEYHOLDER LAB BACKUP'
+      block: |
+        Host keyholder-lab-backup
+          HostName {{ hostvars['lab-domestic'].ansible_host }}
+          Port {{ hostvars['lab-domestic'].ansible_port | default(22) }}
+          User keyholder-lab-backup
+          IdentityFile /var/lib/keyholder-lab/offhost/key
+          UserKnownHostsFile /var/lib/keyholder-lab/offhost/known_hosts
+          StrictHostKeyChecking yes
+          IdentitiesOnly yes
+          BatchMode yes
+          ClearAllForwardings yes
+        Host *
+  - name: Exercise the shared capture and restore test over SFTP
+    ansible.builtin.script:
+      cmd: '{{ playbook_dir }}/../../../tests/check_lab_recovery.py --offhost'
+      executable: /usr/bin/python3
+    register: lab_offhost_result
+    changed_when: false
+  - name: Save the off-host recovery report
+    ansible.builtin.copy:
+      content: '{{ lab_offhost_result.stdout | trim }}'
+      dest: '{{ inventory_dir }}/offhost-report.json'
+      mode: '0600'
+    delegate_to: localhost
+    become: false
+
+- name: Remove only this successful run's disposable encrypted repository
+  hosts: lab-domestic
+  become: true
+  gather_facts: false
+  vars_files: *lab_config
+  tasks:
+  - name: Validate the test repository cleanup boundary
+    ansible.builtin.assert:
+      that: '(hostvars["lab-foreign"].lab_offhost_result.stdout | trim | from_json).repository_path is match("^/var/lib/keyholder-lab-backup/repos/keyholder-lab-recovery-[A-Za-z0-9_-]+$")'
+  - name: Remove the verified disposable repository whose password was temporary
+    ansible.builtin.file:
+      path: '{{ (hostvars["lab-foreign"].lab_offhost_result.stdout | trim | from_json).repository_path }}'
+      state: absent

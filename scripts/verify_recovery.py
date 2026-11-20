@@ -142,14 +142,28 @@ def proxy_checks(panel_db: Path, core_path: Path, binary: Path) -> dict[str, boo
     if inbound["listen"] != "127.0.0.1":
         raise ValueError("Proxy rehearsal requires a loopback-only inbound")
     reality = inbound["streamSettings"]["realitySettings"]
-    with sqlite3.connect(panel_db.resolve().as_uri() + "?mode=ro", uri=True) as db:
-        candidates = db.execute(
-            "SELECT p.settings FROM proxies p JOIN users u ON u.id=p.user_id "
-            "WHERE u.status='active' AND lower(p.type)='vless' AND NOT EXISTS "
-            "(SELECT 1 FROM exclude_inbounds_association e "
-            "WHERE e.proxy_id=p.id AND e.inbound_tag=?)",
-            (inbound["tag"],),
-        ).fetchall()
+    if panel_db.suffix == ".json":
+        from mysql_database import literal, load_config, query
+
+        candidates = [
+            (row["settings"],)
+            for row in query(
+                load_config(panel_db),
+                "SELECT p.settings FROM proxies p JOIN users u ON u.id=p.user_id "
+                "WHERE u.status='active' AND lower(p.type)='vless' AND NOT EXISTS "
+                "(SELECT 1 FROM exclude_inbounds_association e "
+                "WHERE e.proxy_id=p.id AND e.inbound_tag=" + literal(inbound["tag"]) + ")",
+            )
+        ]
+    else:
+        with sqlite3.connect(panel_db.resolve().as_uri() + "?mode=ro", uri=True) as db:
+            candidates = db.execute(
+                "SELECT p.settings FROM proxies p JOIN users u ON u.id=p.user_id "
+                "WHERE u.status='active' AND lower(p.type)='vless' AND NOT EXISTS "
+                "(SELECT 1 FROM exclude_inbounds_association e "
+                "WHERE e.proxy_id=p.id AND e.inbound_tag=?)",
+                (inbound["tag"],),
+            ).fetchall()
     if not candidates:
         raise ValueError("No active VLESS account for proxy rehearsal")
     credential = json.loads(candidates[0][0])
@@ -274,10 +288,21 @@ def main() -> None:
             Path(volume["Mountpoint"]) / "keyholder.db",
         )
         phase = "panel identity, credentials and plans"
-        upstream_count = compare_panel(
-            args.bundle / "rootfs/var/lib/marzban/db.sqlite3",
-            Path("/var/lib/marzban/db.sqlite3"),
-        )
+        manifest = json.loads((args.bundle / "manifest.json").read_text())
+        panel_db = Path("/var/lib/marzban/db.sqlite3")
+        if entries := manifest.get("mysql_databases"):
+            from mysql_database import load_config, verify_snapshot
+
+            if len(entries) != 1:
+                raise ValueError("Expected one panel database")
+            panel_db = Path("/" + entries[0]["config"].removeprefix("rootfs/"))
+            upstream_count = verify_snapshot(
+                load_config(panel_db), args.bundle / entries[0]["dump"]
+            )
+        else:
+            upstream_count = compare_panel(
+                args.bundle / "rootfs/var/lib/marzban/db.sqlite3", panel_db
+            )
         phase = "core configuration"
         inbound_count = compare_core(
             args.bundle / "rootfs/var/lib/marzban/xray_config.json",
@@ -307,7 +332,7 @@ def main() -> None:
                 raise ValueError("Duplicate bot or timer is running")
         phase = "proxy traffic"
         proxy = proxy_checks(
-            Path("/var/lib/marzban/db.sqlite3"),
+            panel_db,
             Path("/var/lib/marzban/xray_config.json"),
             Path("/var/lib/marzban/xray-core/xray"),
         )

@@ -1,0 +1,19 @@
+--- a/proxy/socks/server.go
++++ b/proxy/socks/server.go
+@@ -11,6 +11,7 @@
+ 	"github.com/xtls/xray-core/common/buf"
+ 	"github.com/xtls/xray-core/common/errors"
+ 	"github.com/xtls/xray-core/common/log"
++	"github.com/xtls/xray-core/common/mux"
+ 	"github.com/xtls/xray-core/common/net"
+ 	"github.com/xtls/xray-core/common/protocol"
+ 	udp_proto "github.com/xtls/xray-core/common/protocol/udp"
+@@ -157,7 +158,7 @@
+ 		if err := dispatcher.DispatchLink(
+ 			ctx, dest, &transport.Link{
+ 				Reader: reader,
+-				Writer: buf.NewWriter(conn),
++				Writer: &mux.MutexWriter{Writer: buf.NewWriter(conn)},
+ 			},
+ 		); err != nil {
+ 			return errors.New("failed to dispatch request").Base(err)

@@ -60,3 +60,37 @@
   when:
   - recovery_activate_jobs | default(false) | bool
   - recovery_xray_restart.stat.exists
+
+- name: Detect optional CPU attribution history
+  ansible.builtin.stat:
+    path: /etc/systemd/system/keyholder-cpu-watch.timer
+  register: recovery_cpu_watch
+- name: Create CPU history directory before systemd opens its output file
+  ansible.builtin.file:
+    path: /var/log/keyholder-cpu
+    state: directory
+    owner: root
+    group: root
+    mode: '0700'
+  when: recovery_cpu_watch.stat.exists
+- name: Activate captured CPU history after handover
+  ansible.builtin.systemd_service:
+    name: keyholder-cpu-watch.timer
+    enabled: true
+    state: started
+  when:
+  - recovery_activate_jobs | default(false) | bool
+  - recovery_cpu_watch.stat.exists
+
+- name: Detect optional I/O attribution service
+  ansible.builtin.stat:
+    path: /etc/systemd/system/keyholder-io-watch.service
+  register: recovery_io_watch
+- name: Enable captured I/O attribution after handover
+  ansible.builtin.systemd_service:
+    name: keyholder-io-watch.service
+    enabled: true
+    state: started
+  when:
+  - recovery_activate_jobs | default(false) | bool
+  - recovery_io_watch.stat.exists

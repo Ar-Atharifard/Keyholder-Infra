@@ -8,6 +8,7 @@ recovery_volumes:
   files:
   - keyholder.db
 recovery_rootfs_paths:
+- etc/logrotate.d
 - etc/keyholder
 - etc/keyholder-rathole
 - etc/keyholder-frp
@@ -64,8 +65,8 @@ deployment_old_domestic_stopped: false
 deployment_cutover_approved: false
 deployment_ssh_private_key_file: '{{ lookup(''env'',''HOME'') }}/.ssh/id_ed25519'
 deployment_ssh_public_key_file: '{{ deployment_ssh_private_key_file }}.pub'
-deployment_known_hosts_file: '{{ playbook_dir }}/../../../.private/known_hosts'
-replacement_ssh_config: '{{ playbook_dir }}/../../../.private/ssh.config'
+deployment_known_hosts_file: '{{ inventory_dir }}/known_hosts'
+replacement_ssh_config: '{{ inventory_dir }}/ssh.config'
 host_admin_user: khadmin
 host_identity_file: '{{ deployment_ssh_private_key_file }}'
 host_admin_public_key: '{{ lookup(''file'', deployment_ssh_public_key_file) | trim }}'

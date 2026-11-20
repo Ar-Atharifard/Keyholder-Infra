@@ -18,9 +18,9 @@ PrivateTmp=true
 CapabilityBoundingSet=
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 LimitNOFILE=8192
-Environment=GOMEMLIMIT=48MiB
-MemoryHigh=64M
-MemoryMax=128M
+Environment=GOMEMLIMIT=192MiB
+MemoryHigh=256M
+MemoryMax=512M
 
 [Install]
 WantedBy=multi-user.target

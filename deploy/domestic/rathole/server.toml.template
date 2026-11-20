@@ -1,0 +1,11 @@
+[server]
+bind_addr = "DOMESTIC_IPV4:24430"
+default_token = "REPLACE_TOKEN"
+
+[server.transport]
+type = "noise"
+[server.transport.noise]
+local_private_key = "REPLACE_PRIVATE_KEY"
+
+[server.services.foreign_exit]
+bind_addr = "127.0.0.1:19986"

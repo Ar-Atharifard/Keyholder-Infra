@@ -1,0 +1,24 @@
+[Unit]
+Description=Attribute disk I/O and blocked tasks to host processes and services
+After=local-fs.target
+ConditionPathIsDirectory=/var/log/keyholder-cpu
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /usr/local/lib/keyholder-recovery/io_watch.py --interval 15
+StandardOutput=append:/var/log/keyholder-cpu/io.log
+StandardError=journal
+Restart=on-failure
+RestartSec=15
+UMask=0077
+Nice=15
+MemoryMax=64M
+CPUQuota=5%
+TasksMax=8
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+
+[Install]
+WantedBy=multi-user.target

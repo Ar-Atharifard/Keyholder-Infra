@@ -20,8 +20,8 @@ ProtectSystem=strict
 StateDirectory=keyholder-management-bot
 StateDirectoryMode=0700
 ReadWritePaths=/var/backups/keyholder /var/lib/keyholder-monitor
-MemoryHigh=64M
-MemoryMax=96M
+MemoryHigh=128M
+MemoryMax=192M
 TasksMax=32
 
 [Install]

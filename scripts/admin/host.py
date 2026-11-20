@@ -26,6 +26,7 @@ def configuration() -> dict[str, Any]:
         "env_file": "/etc/keyholder/keyholder.env",
         "extra_backups": {},
         "sqlite_backups": {},
+        "mysql_backups": {},
         "tls_tool": "/usr/local/lib/keyholder-admin/tls.py",
         "telegram_api_base": "https://api.telegram.org",
         "monitor_tool": "/usr/local/lib/keyholder-admin/monitor.py",
@@ -417,6 +418,12 @@ def execute(payload: dict[str, Any]) -> dict[str, Any]:
                 timeout=40,
                 check=True,
             )
+        from scripts.mysql_database import dump, load_config
+
+        for name, settings in config["mysql_backups"].items():
+            if Path(name).name != name or name in {"keyholder.env", "keyholder.sqlite3"}:
+                raise ValueError("Invalid database backup destination")
+            dump(load_config(Path(settings)), recovery / name)
         # The complete recovery directory already contains this verified snapshot.
         destination.unlink()
         retain = max(2, int(config["backup_retention_count"]))
@@ -444,6 +451,7 @@ def execute(payload: dict[str, Any]) -> dict[str, Any]:
                     "vault-key-env",
                     *config["extra_backups"],
                     *config["sqlite_backups"],
+                    *config["mysql_backups"],
                 ],
             },
         }
@@ -490,10 +498,28 @@ def main() -> None:
         if len(raw) > 16384 and payload.get("operation") != "billing-receipt-upload":
             raise ValueError("Request too large")
         print(json.dumps(execute(payload)))
+    except subprocess.TimeoutExpired:
+        print(
+            json.dumps(
+                {
+                    "ok": False,
+                    "code": "operation_timeout",
+                    "error": (
+                        "Management command timed out. It may have completed; "
+                        "check the user before retrying."
+                    ),
+                }
+            )
+        )
+        raise SystemExit(1) from None
     except Exception:
         print(
             json.dumps(
-                {"ok": False, "error": "Server operation failed; private diagnostics withheld."}
+                {
+                    "ok": False,
+                    "code": "internal_error",
+                    "error": "Server operation failed; private diagnostics withheld.",
+                }
             )
         )
         raise SystemExit(1) from None

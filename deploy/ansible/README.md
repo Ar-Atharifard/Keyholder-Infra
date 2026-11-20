@@ -48,7 +48,7 @@ Ansible. If the pinned Ansible controller is already on your PATH, the equivalen
 ```sh
 ansible-playbook deploy/ansible/playbooks/foreign.yml
 ansible-playbook deploy/ansible/playbooks/domestic.yml
-ansible-playbook -i .private/vm.yml deploy/ansible/playbooks/rehearsal.yml
+ansible-playbook -i .private/rehearsal/inventory.yml deploy/ansible/playbooks/rehearsal.yml
 ```
 
 Root `ansible.cfg` provides the default inventory and strict host-key checking.
@@ -58,3 +58,8 @@ A production restore uses a full pinned snapshot ID, never an implicit latest ba
 
 A full paired recovery still needs the operator's two-host rehearsal; syntax and
 unit checks do not establish public reachability, recovery timing or rollback success.
+
+Each selected environment has three operator files: `inventory.yml`, `settings.yml`
+and `secrets.yml`. Production, rehearsal and lab use separate `.private/`
+subdirectories. Settings and credentials never fall back to another environment.
+Use `deploy/setup lab` and `deploy/lab` for native bootstrap testing.

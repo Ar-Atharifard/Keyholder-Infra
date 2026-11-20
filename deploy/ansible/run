@@ -5,13 +5,27 @@ umask 077
 base=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 action=${1:-}; [ "$#" -gt 0 ] && shift
 case "$action" in
-    foreign|domestic|rehearsal) playbook=$action ;;
-    *) echo 'Use deploy/restore-foreign, deploy/restore-domestic or deploy/rehearse.' >&2; exit 2 ;;
+    foreign|domestic|rehearsal|lab) playbook=$action; [ "$action" != lab ] || playbook=lab-bootstrap ;;
+    *) echo 'Use deploy/restore-foreign, deploy/restore-domestic, deploy/rehearse or deploy/lab.' >&2; exit 2 ;;
 esac
-inventory="$base/.private/inventory.yml"
-[ "$action" != rehearsal ] || inventory="$base/.private/vm.yml"
-case "${1:-}" in ''|--*) ;; *) inventory=$1; shift ;; esac
+environment=production
+[ "$action" != rehearsal ] || environment=rehearsal
+[ "$action" != lab ] || environment=lab
+inventory="$base/.private/$environment/inventory.yml"
+case "${1:-}" in ''|-*) ;; *) inventory=$1; shift ;; esac
 case "${1:-}" in
+    --application|--marzban|--offhost|--recovery|--tunnels)
+        option=$1
+        if [ "$action" != lab ]; then
+            echo "$option is only for the isolated lab." >&2
+            exit 2
+        fi
+        shift
+        playbook=lab-${option#--}
+        if [ "$option" = --marzban ]; then
+            playbook=lab-application
+            set -- -e lab_provider=marzban "$@"
+        fi ;;
     --cutover)
         if [ "$action" != foreign ]; then
             echo '--cutover is only for a foreign-only migration.' >&2
@@ -42,7 +56,15 @@ case "${1:-}" in
             shift; set -- -e recovery_finish_only=true -e recovery_check_only=true "$@"
         fi ;;
 esac
-for config in "$inventory" "$base/.private/deployment.yml" "$base/.private/secrets.yml"; do
+for argument in "$@"; do
+    case "$argument" in
+        -l*|--lim*)
+            echo 'Do not use --limit with deployment launchers. Select the intended inventory.' >&2
+            exit 2 ;;
+    esac
+done
+config_dir=$(dirname -- "$inventory")
+for config in "$inventory" "$config_dir/settings.yml" "$config_dir/secrets.yml"; do
     if [ ! -f "$config" ]; then
         echo "Missing configuration: $config. Run ./deploy/setup and edit the generated files." >&2
         exit 2

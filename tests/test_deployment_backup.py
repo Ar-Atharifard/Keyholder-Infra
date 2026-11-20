@@ -51,3 +51,15 @@ def test_backup_requires_fresh_snapshot_and_never_prints_tool_secrets(
     output = capsys.readouterr().out
     assert "PRIVATE_REPOSITORY_TOKEN" not in output
     assert ("snapshot_id" in output) == (failure is None)
+
+
+def test_native_database_snapshot_is_required_for_completion():
+    config = {
+        "service_id": "vpn",
+        "mysql": {"databases/panel.sql": "/etc/keyholder/panel-database.json"},
+    }
+    manifest = {"service_id": "vpn", "files": []}
+    with pytest.raises(ValueError, match="missing"):
+        backup.verify_inventory(config, manifest)
+    manifest["files"].append({"path": "databases/panel.sql"})
+    backup.verify_inventory(config, manifest)

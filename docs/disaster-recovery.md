@@ -12,7 +12,7 @@ isolated rehearsal can use latest. Preserve the repository's existing password.
 
 ## What must be recoverable
 
-Capture the application SQLite data (including consistent WAL state), encryption
+Capture the application SQLite data (including consistent WAL state), panel database, encryption
 keys, available receipt objects, panel data/credentials, network identities,
 configuration, service definitions, exact container images, domestic archive, and
 verified release manifests/artifacts. Runtime credentials and archives stay outside
@@ -30,7 +30,7 @@ Legacy snapshots without a lock retain their legacy CLI restoration behavior.
 
 ## VM acceptance
 
-`deploy/rehearse` uses `.private/vm.yml` plus the shared deployment/secrets files.
+`deploy/rehearse` uses `.private/rehearsal/inventory.yml` plus its own adjacent settings and secrets files.
 It forces rehearsal mode, restores the foreign stack on VM loopback, disables
 restored panel nodes, leaves production bots/jobs off, verifies identities and
 subscriptions, reboots and verifies again. Reports are in `.private/recovery-reports`.
@@ -87,3 +87,21 @@ before enabling jobs. It then checks active services/timers and runs fresh host
 monitoring without notifications after the first verified backup. Infrastructure
 alerts block completion; customer quota/expiry warnings remain visible without
 being mistaken for deployment failures.
+
+## MariaDB panels
+
+Keyholder keeps its own SQLite database. A MariaDB-backed Marzban panel is captured
+with `mysql: {databases/marzban.sql: /etc/keyholder/panel-database.json}` instead of
+the panel's SQLite entry. Include the database Compose project, private environment,
+client defaults file and settings JSON in the normal inventory. Never copy a live
+MariaDB data directory. The JSON selects the database/container/client defaults path;
+passwords stay in the root-only defaults file.
+
+Native dumps use a consistent InnoDB transaction. Recovery verifies the dump and
+starts the captured database image before importing into an empty schema, then starts
+Marzban. Existing SQLite bundles remain supported. Verification restores a temporary
+reference schema to check credentials and plans, then drops that reference schema.
+For a planned engine migration, freeze writers, retain the original database and
+environment, compare every transferred row and foreign key, and test account writes,
+subscriptions and proxy traffic before resuming management. Never revert to an old
+database after accepting new administrative writes without reconciling those writes.

@@ -18,6 +18,7 @@ jobs:
           sh -n deploy/ansible/run deploy/setup deploy/rehearse deploy/restore-foreign deploy/restore-domestic
           for playbook in deploy/ansible/playbooks/*.yml; do
             ansible-playbook -i deploy/ansible/config/inventory.example.yml "$playbook" \
-              -e "deployment_config=$PWD/deploy/ansible/config/deployment.example.yml" \
-              -e "deployment_secrets=$PWD/deploy/ansible/config/secrets.example.yml" --syntax-check
+              -e "deployment_config=$PWD/deploy/ansible/config/settings.example.yml" \
+              -e "deployment_secrets=$PWD/deploy/ansible/config/secrets.example.yml" \
+              --syntax-check
           done

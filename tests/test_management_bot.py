@@ -558,3 +558,17 @@ def test_config_listing_is_readable_and_keeps_copyable_ids(monkeypatch: pytest.M
     assert "ID: abc123" in output and "Name: IR | REALITY | T1" in output
     assert "ECH enabled: No" in output
     assert "private" not in output and '"configs"' not in output
+
+
+def test_sale_confirmation_delegates_to_public_client(monkeypatch: pytest.MonkeyPatch) -> None:
+    from keyholder_admin import management_bot as public
+
+    def confirm(text: str, state: dict[str, Any], *, dispatch_request: Any) -> str:
+        assert text == "/confirm 123"
+        assert state["pending"]["operation"] == "sale-new"
+        assert dispatch_request is management_bot.dispatch
+        return "Subscription: https://example.invalid/s/example"
+
+    monkeypatch.setattr(public, "command", confirm)
+    state = {"pending": {"operation": "sale-new"}}
+    assert management_bot.command("/confirm 123", state).endswith("/s/example")

@@ -96,6 +96,7 @@ def load_config(path: Path) -> dict[str, Any]:
         "state_file": "/var/lib/keyholder-monitor/state.json",
         "secrets_file": "/etc/keyholder/monitor.env",
         "marzban_db": "/var/lib/marzban/db.sqlite3",
+        "marzban_mysql_config": "",
         "backup_dir": "/var/backups/keyholder",
         "containers": [],
         "systemd_units": [],
@@ -618,14 +619,30 @@ def remote_hosts(items: list[dict[str, str]]) -> tuple[dict[str, str], dict[str,
 def user_alerts(
     config: dict[str, Any], previous: dict[str, Any], now: dt.datetime
 ) -> tuple[dict[str, str], dict[str, int]]:
-    path = Path(config["marzban_db"])
-    db = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5)
-    db.row_factory = sqlite3.Row
     current_hour = now.replace(minute=0, second=0, microsecond=0).strftime("%Y-%m-%d %H:%M:%S")
-    baseline = baseline_by_user(db, current_hour)
-    rows = db.execute(
-        "SELECT id,username,status,used_traffic,data_limit,expire FROM users ORDER BY id"
-    ).fetchall()
+    sql = "SELECT id,username,status,used_traffic,data_limit,expire FROM users ORDER BY id"
+    if config.get("marzban_mysql_config"):
+        from scripts.mysql_database import literal, load_config, query
+
+        settings = load_config(Path(config["marzban_mysql_config"]))
+        rows = query(settings, sql)
+        history = query(
+            settings,
+            "SELECT user_id,AVG(hourly_traffic) AS baseline FROM ("
+            "SELECT user_id,created_at,SUM(used_traffic) AS hourly_traffic "
+            "FROM node_user_usages WHERE created_at >= DATE_SUB("
+            + literal(current_hour)
+            + ", INTERVAL 7 DAY) AND created_at < "
+            + literal(current_hour)
+            + " GROUP BY user_id,created_at HAVING SUM(used_traffic)>0) AS hours GROUP BY user_id",
+        )
+        baseline = {int(row["user_id"]): float(row["baseline"] or 0) for row in history}
+    else:
+        path = Path(config["marzban_db"])
+        with sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5) as db:
+            db.row_factory = sqlite3.Row
+            baseline = baseline_by_user(db, current_hour)
+            rows = db.execute(sql).fetchall()
     alerts: dict[str, str] = {}
     if len(rows) < int(config["required_user_count"]):
         alerts["marzban:users"] = (
@@ -698,7 +715,6 @@ def user_alerts(
                 f"{human_bytes(delta)} used in {human_duration(elapsed)}; "
                 f"hourly baseline: {human_bytes(historical) if historical else 'not available'}"
             )
-    db.close()
     return alerts, counters
 
 

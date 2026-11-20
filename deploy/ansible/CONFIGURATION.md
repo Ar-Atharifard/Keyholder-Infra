@@ -1,40 +1,29 @@
 # Native Ansible configuration
 
-Normal runs use these files under ignored, mode-0700 `.private`:
+Every environment has the same native Ansible files:
 
-- `inventory.yml`: hosts, initial SSH users/ports, IPs, verified public host keys and host-specific settings.
-- `vm.yml`: isolated rehearsal inventory, used instead of `inventory.yml` by the VM command.
-- `deployment.yml`: shared non-secret deployment inputs and handover declarations.
-- `secrets.yml`: repository/backend credentials and optional privilege-escalation password.
+```text
+.private/production/   inventory.yml  settings.yml  secrets.yml
+.private/rehearsal/    inventory.yml  settings.yml  secrets.yml
+.private/lab/          inventory.yml  settings.yml  secrets.yml
+```
 
-`deploy/setup` copies examples only when files do not exist and sets new files to
-0600. It does not connect anywhere. Existing legacy files are not converted or
-replaced. The old custom replacement-plan generator has been removed.
+`inventory.yml` owns hosts, SSH access, addresses and verified public host keys.
+`settings.yml` contains necessary operator choices; omitted values use role defaults.
+`secrets.yml` contains only that environment's credentials and may use Ansible Vault.
+Known-host records and generated SSH configuration stay in the same environment
+folder; they are managed state, not additional operator inputs.
 
-## Defaults and overrides
+Run `deploy/setup production`, `deploy/setup rehearsal` or `deploy/setup lab` to
+create only the selected environment. Existing files are never replaced. Directories
+are mode 0700 and files 0600. Setup does not contact targets or copy credentials
+between environments.
 
-One `keyholder` role owns reusable lifecycle tasks and defaults. Its defaults have
-normal low Ansible precedence, so host/group inventory settings can override them.
-Shared explicit values in `deployment.yml` follow normal Ansible vars-file precedence;
-for differing per-host OS pins/interpreters, put them in inventory and omit a conflicting
-shared value. No custom settings merge/allowlist language is used.
-
-Primary playbooks import that role's lifecycle tasks. Do not call internal stage
-files as operator playbooks. Maintenance playbooks remain independent operations.
-The production and rehearsal entrypoints enforce their scope; do not use mode
-variables or `--start-at-task` to bypass a failed safety check.
-
-## Supported hosts and runtimes
-
-Profiles are Ubuntu 22.04, Ubuntu 24.04 and Debian 13 (including Debian point releases), amd64.
-They select Docker's matching distribution/key/codename. Unknown OS/architecture
-fails before package installation. OS support is locally validated configuration;
-the two-host public-network rehearsal remains the operator's acceptance test.
-
-Ubuntu 24.04 uses Docker's `noble` repository. Its socket-activated SSH is kept in
-socket mode: the security helper regenerates listeners and restarts the socket/service
-after validated configuration changes, including rollback. Fresh key-only login is
-still required before closing the old SSH port or committing the transition.
+Launchers load settings and secrets beside their selected inventory. A custom
+inventory also needs its own adjacent settings/secrets; no production fallback is
+used. Explicit `deployment_config`/`deployment_secrets` overrides remain available
+for controlled CI fixtures. Native Ansible variable precedence applies; no custom
+configuration language is used.
 
 Initial targets need SSH and root or existing privilege escalation. `raw` installs
 Python/sudo before gathering facts. No manual Python installation, PPA, global pip,
@@ -42,6 +31,10 @@ or `configure-b2` command is needed. Bootstrap checks OS pins and existing-servi
 markers before changing packages. It cannot create initial SSH/root access remotely.
 A lower-level inventory can select `ansible_become_method: su` when sudo is missing
 but root credentials are available; supply the become password through Vault.
+
+Docker bootstrap pins the SHA256 of the official Debian and Ubuntu repository
+signing key. A matching installed key is reused. If Docker rotates the key,
+review the upstream key and update the pin before bootstrapping fresh hosts.
 
 Controller: Python 3.12+ and pinned ansible-core. Launchers create its local venv;
 `KEYHOLDER_CONTROLLER_PYTHON` selects the interpreter during initial setup. Host admin
@@ -59,7 +52,7 @@ packages use native Python 3.10+. Core keeps Python 3.12+ inside its pinned cont
 | `keyholder_docker_channel`, `keyholder_docker_packages` | stable; Docker CE/containerd/Compose packages; apt `name=version` pins are supported |
 | `domestic_node_python` | `/usr/bin/python3`; must match captured node binary wheels |
 | `domestic_prerequisite_packages` | python3-venv, haproxy, ca-certificates, curl |
-| `recovery_project_order` | marzban, keyholder, braavos-gateway |
+| `recovery_project_order` | keyholder-database (if captured), marzban, keyholder, braavos-gateway |
 | `recovery_rootfs_paths` | Narrow application restore allowlist; include `etc/keyholder` and `opt/keyholder/releases` for package recovery |
 | `recovery_snapshot` | Full 64-character snapshot ID for production; `latest` allowed only for rehearsal |
 | `recovery_repository`, `recovery_repository_password`, `recovery_repository_environment` | Existing repository and backend credentials; secrets file only |

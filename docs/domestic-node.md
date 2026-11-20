@@ -25,6 +25,17 @@ use an IPv6 underlay while customers enter over IPv4. Restrict the foreign liste
 to the domestic source address. Config builders and hardened units are in
 `scripts/forward_config.py` and `deploy/domestic/forward/`.
 
+Size the service memory budgets for the host and concurrent connections. The
+reference forward and FRP units assume hosts with several GiB of RAM; use systemd
+overrides for smaller hosts. Keep the Go memory target below `MemoryHigh` and leave
+further headroom below `MemoryMax` for transient and non-Go allocations. These
+values are ceilings, not reservations. An undersized Go target can cause excessive
+garbage collection, while an undersized `MemoryHigh` can cause reclaim and paging.
+Check process CPU, memory pressure and connection counts under representative
+traffic before and after changing budgets. Go environment changes require a
+deliberate service restart; roll out one endpoint at a time with rollback and
+authenticated traffic checks.
+
 Only the shared DNS resolver needs the checked loopback endpoint when customer
 paths are pinned. HAProxy external checks run the root-owned `backhaul_probe.py`
 as its unprivileged service user, with credentials from root-owned

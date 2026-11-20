@@ -33,7 +33,7 @@
       echo 'Release does not match the environment pin.' >&2; exit 1
     fi
     if [ ! -x /usr/bin/python3 ] || ! command -v sudo >/dev/null 2>&1; then
-      for path in /var/lib/marzban/db.sqlite3 /opt/marzban-node/main.py /var/lib/keyholder-bootstrap; do
+      for path in /var/lib/marzban/db.sqlite3 /var/lib/marzban/mysql/ibdata1 /opt/marzban-node/main.py /var/lib/keyholder-bootstrap; do
         if [ -e "$path" ]; then
           echo 'Refusing prerequisite bootstrap over an existing installation.' >&2; exit 1
         fi

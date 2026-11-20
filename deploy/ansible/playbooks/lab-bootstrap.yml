@@ -1,0 +1,33 @@
+- name: Validate lab configuration
+  ansible.builtin.import_playbook: lab-preflight.yml
+
+- name: Test native bootstrap on disposable lab hosts
+  hosts: lab_targets
+  any_errors_fatal: true
+  gather_facts: false
+  become: true
+  vars_files:
+  - '{{ deployment_config | default((ansible_inventory_sources[0] | dirname) ~ "/settings.yml") }}'
+  - '{{ deployment_secrets | default((ansible_inventory_sources[0] | dirname) ~ "/secrets.yml") }}'
+  vars:
+    host_target_is_empty: true
+    recovery_target_is_disposable: true
+  tasks:
+  - name: Run the shared native prerequisite bootstrap
+    ansible.builtin.import_role:
+      name: ../roles/keyholder
+      tasks_from: bootstrap-python
+      public: true
+  - name: Confirm native Python, sudo and Debian platform support
+    ansible.builtin.import_role:
+      name: ../roles/keyholder
+      tasks_from: platform
+      public: true
+  - name: Test foreign container and recovery prerequisites without restoring data
+    ansible.builtin.import_role:
+      name: ../roles/keyholder
+      tasks_from: stages/bootstrap
+      public: true
+    vars:
+      recovery_environment: rehearsal
+    when: inventory_hostname == 'lab-foreign'

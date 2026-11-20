@@ -8,6 +8,7 @@
       that: recovery_install_backup | default(false) | bool
   - name: Install backup tools
     ansible.builtin.apt:
+      install_recommends: false
       name:
       - restic
       - python3
@@ -29,6 +30,7 @@
     loop:
     - recovery.py
     - backup_database.py
+    - mysql_database.py
     - storage_budget.py
   - name: Install recovery command
     ansible.builtin.copy:

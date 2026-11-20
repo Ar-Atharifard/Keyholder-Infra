@@ -1,9 +1,40 @@
 import sqlite3
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
+import yaml
 
 from scripts.backup_database import backup_database
+
+
+def test_restored_panel_allows_writes_during_reads(tmp_path: Path) -> None:
+    database = tmp_path / "restored.db"
+    with sqlite3.connect(database) as db:
+        db.execute("CREATE TABLE accounts (name TEXT)")
+        db.execute("INSERT INTO accounts VALUES ('test1')")
+    tasks = yaml.safe_load(
+        (
+            Path(__file__).parents[1] / "deploy/ansible/roles/keyholder/tasks/stages/restore.yml"
+        ).read_text()
+    )
+    task = next(
+        t for t in tasks if t["name"] == "Enable concurrent reads on the restored Marzban database"
+    )
+    script = task["ansible.builtin.command"]["argv"][-1]
+    script = script.replace(
+        "file:/var/lib/marzban/db.sqlite3?mode=rw", database.as_uri() + "?mode=rw"
+    )
+    subprocess.run([sys.executable, "-c", script], check=True, capture_output=True, timeout=5)
+    with sqlite3.connect(database) as reader, sqlite3.connect(database, timeout=0.1) as writer:
+        assert reader.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
+        reader.execute("BEGIN")
+        assert reader.execute("SELECT name FROM accounts").fetchall() == [("test1",)]
+        writer.execute("INSERT INTO accounts VALUES ('test2')")
+        writer.commit()
+        reader.rollback()
+        assert reader.execute("SELECT COUNT(*) FROM accounts").fetchone()[0] == 2
 
 
 def test_backup_includes_committed_wal_and_preserves_identity(tmp_path: Path) -> None:

@@ -147,6 +147,9 @@ def dispatch(operation: str, args: dict[str, Any]) -> Any:
     except ValueError:
         raise ValueError("Administration request failed") from None
     if not envelope.get("ok"):
+        code = envelope.get("code")
+        reason = code if code in {"operation_timeout", "internal_error"} else "operation_failed"
+        logging.warning("Management dispatch failed: operation=%s reason=%s", operation, reason)
         raise ValueError(str(envelope.get("error", "Administration request failed")))
     return envelope["result"]
 
@@ -328,6 +331,8 @@ def command(text: str, state: dict[str, Any]) -> str:
         "rule_disable",
         "confirm",
     }
+    if name == "confirm" and str(state.get("pending", {}).get("operation", "")).startswith("sale-"):
+        return public.command(text, state, dispatch_request=dispatch)
     if name in operational:
         return operational_command(text, state)
     return public.command(text, state, dispatch_request=dispatch)
@@ -382,7 +387,7 @@ def main() -> None:
             with state_lock:
                 local = {
                     key: state[key]
-                    for key in ("pending", "picker", "receipt_upload")
+                    for key in ("pending", "picker", "receipt_upload", "sale_draft")
                     if key in state
                 }
             try:
@@ -406,7 +411,7 @@ def main() -> None:
                 logging.warning("Command execution failed: %s", type(error).__name__)
                 reply = "Operation failed or timed out. Check state before retrying a change."
             with state_lock:
-                for key in ("pending", "picker", "receipt_upload"):
+                for key in ("pending", "picker", "receipt_upload", "sale_draft"):
                     state.pop(key, None)
                     if key in local:
                         state[key] = local[key]

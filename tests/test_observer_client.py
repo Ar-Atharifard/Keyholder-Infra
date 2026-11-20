@@ -23,7 +23,7 @@ def test_missing_observer_is_created_and_authorized_without_rotating_existing_ke
         .read_text()
         .replace("/etc/keyholder", str(directory))
     )
-    plays = yaml.safe_load((ROOT / "deploy/ansible/playbooks/foreign-cutover.yml").read_text())
+    plays = yaml.safe_load((ROOT / "deploy/ansible/playbooks/foreign-cutover.yml").read_text())[1:]
     authorize = next(
         t for t in plays[1]["tasks"] if t["name"].startswith("Authorize only the actual")
     )

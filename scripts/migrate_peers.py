@@ -188,7 +188,24 @@ def migrate(root: Path, mapping: dict[str, str], role: str, ipv6: bool = True) -
         if nginx.exists():
             nginx.write_text(listeners(nginx.read_text(), "nginx", ipv6, mapping))
         path = root / "var/lib/marzban/db.sqlite3"
-        if path.exists():
+        mysql = root / "etc/keyholder/panel-database.json"
+        if mysql.exists():
+            if __package__:
+                from scripts.mysql_database import literal, load_config, query
+            else:
+                from mysql_database import literal, load_config, query
+
+            settings = load_config(mysql)
+            for old, new in mapping.items():
+                for table in ("nodes", "hosts"):
+                    query(
+                        settings,
+                        f"UPDATE {table} SET address="
+                        + literal(new)
+                        + " WHERE address="
+                        + literal(old),
+                    )
+        elif path.exists():
             with sqlite3.connect(path) as db:
                 tables = {
                     row[0]

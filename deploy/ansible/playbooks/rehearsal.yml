@@ -1,10 +1,14 @@
+- ansible.builtin.import_playbook: entrypoint-preflight.yml
+  vars:
+    entrypoint_rehearsal: true
+
 - name: Rehearse foreign recovery in an isolated VM
   hosts: recovery_targets
   become: true
   gather_facts: false
   vars_files:
-  - '{{ deployment_config | default(playbook_dir ~ ''/../../../.private/deployment.yml'') }}'
-  - '{{ deployment_secrets | default(playbook_dir ~ ''/../../../.private/secrets.yml'') }}'
+  - '{{ deployment_config | default((ansible_inventory_sources[0] | dirname) ~ ''/settings.yml'') }}'
+  - '{{ deployment_secrets | default((ansible_inventory_sources[0] | dirname) ~ ''/secrets.yml'') }}'
   vars:
     recovery_environment: rehearsal
     recovery_start_applications: false
@@ -24,6 +28,15 @@
       name: ../roles/keyholder
       tasks_from: preflight
       public: true
+  - name: Require a virtual machine before any target changes
+    ansible.builtin.raw: |
+      if systemd-detect-virt --vm --quiet && ! systemd-detect-virt --container --quiet; then
+        exit 0
+      fi
+      echo 'Rehearsal requires an isolated virtual machine.' >&2
+      exit 1
+    become: false
+    changed_when: false
   - name: Prepare native Python without requiring target Python
     when: not (recovery_finish_only | default(false) | bool)
     ansible.builtin.import_role:
