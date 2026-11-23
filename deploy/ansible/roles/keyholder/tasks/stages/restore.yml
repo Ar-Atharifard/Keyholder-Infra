@@ -218,6 +218,24 @@
   when: recovery_manifest.mysql_databases | default([]) | length > 0
   changed_when: true
   no_log: true
+- name: Start only Keyholder PostgreSQL before restoring application data
+  ansible.builtin.command:
+    argv: '{{ [''docker'', ''compose'', ''--project-name'', item.name] + (item.files | map(''regex_replace'', ''^(.*)$'', ''--file=\1'') | list) + [''--file='' + recovery_stage + ''/'' + item.name + ''.override.json'', ''up'', ''--detach'', ''--no-build'', ''--pull'', ''never'', ''--wait'', ''--wait-timeout'', ''120'', ''postgres''] }}'
+  loop: '{{ recovery_compose_projects }}'
+  when: item.name == 'keyholder' and recovery_manifest.postgres_databases | default([]) | length > 0
+  changed_when: true
+  no_log: true
+- name: Restore Keyholder PostgreSQL before starting the API
+  ansible.builtin.command:
+    argv:
+    - /usr/bin/python3
+    - /usr/local/lib/keyholder-recovery/postgres_database.py
+    - restore-bundle
+    - --file
+    - '{{ recovery_stage }}'
+  when: recovery_manifest.postgres_databases | default([]) | length > 0
+  changed_when: true
+  no_log: true
 - name: Require explicit validated startup and complete project inventory
   ansible.builtin.assert:
     that:

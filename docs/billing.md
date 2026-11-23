@@ -93,10 +93,8 @@ against its recorded checksum. Missing images do not alter account/payment state
 
 ## Storage budgets and retention
 
-Keep SQLite for this feature: its existing WAL and foreign keys are retained, and
-financial writes are short serialized transactions. Image/network I/O does not hold
-a database write transaction. PostgreSQL would require separate support for indexes,
-backup, recovery and deployment; consider it for measured contention or replicas.
+SQLite and PostgreSQL both serialize the short transactions that update ledger
+and storage invariants. Receipt network I/O runs outside those transactions.
 
 Defaults use decimal GB: 2 GB receipt bucket, 6 GB recovery bucket and 2 GB temporary
 headroom under a 10 GB total. Backed-up receipt images count again in recovery;

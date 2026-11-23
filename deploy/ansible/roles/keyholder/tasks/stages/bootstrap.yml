@@ -101,6 +101,7 @@
   - recovery.py
   - backup_database.py
   - mysql_database.py
+  - postgres_database.py
   - storage_budget.py
 - name: Install recovery command
   ansible.builtin.copy:

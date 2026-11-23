@@ -1,0 +1,44 @@
+# Append to the Keyholder Compose files after compose.host.yml.
+services:
+  postgres:
+    image: ${KEYHOLDER_POSTGRES_IMAGE:?Set a reviewed PostgreSQL image pinned by digest}
+    container_name: keyholder-postgres
+    network_mode: host
+    environment:
+      PGPORT: "15432"
+      POSTGRES_DB: keyholder
+      POSTGRES_PASSWORD_FILE: /run/keyholder-postgres/admin-password
+      POSTGRES_INITDB_ARGS: --auth-local=peer --auth-host=scram-sha-256
+    command:
+      - postgres
+      - -c
+      - listen_addresses=127.0.0.1
+      - -c
+      - port=15432
+      - -c
+      - max_connections=20
+      - -c
+      - shared_buffers=32MB
+    volumes:
+      - postgres-data:/var/lib/postgresql
+      - /etc/keyholder/postgres-secrets:/run/keyholder-postgres:ro
+      - /srv/keyholder/postgres/init-role.sh:/docker-entrypoint-initdb.d/10-keyholder.sh:ro
+    mem_limit: ${KEYHOLDER_POSTGRES_MEMORY_LIMIT:-192m}
+    pids_limit: 64
+    restart: unless-stopped
+    healthcheck:
+      test: [CMD, pg_isready, -q, -h, 127.0.0.1, -p, '15432', -U, postgres, -d, keyholder]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '3'
+  api:
+    depends_on:
+      postgres:
+        condition: service_healthy
+volumes:
+  postgres-data:

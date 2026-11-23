@@ -46,10 +46,12 @@
     owner: root
     group: root
     mode: '0600'
-    content: '{{ {''services'': {rehearsal_services[item.name]: ({''restart'': restart_policy, ''environment'':
-      {''UVICORN_HOST'': ''127.0.0.1''}} if item.name == ''marzban'' else {''restart'': restart_policy})}} | to_nice_json
-      }}'
+    content: '{{ {"services": (service_policy | combine(postgres_policy))} | to_nice_json }}'
   vars:
+    service_policy: '{{ {rehearsal_services[item.name]: ({"restart": restart_policy, "environment":
+      {"UVICORN_HOST": "127.0.0.1"}} if item.name == "marzban" else {"restart": restart_policy})} }}'
+    postgres_policy: '{{ {"postgres": {"restart": restart_policy}} if item.name == "keyholder"
+      and recovery_manifest.postgres_databases | default([]) | length > 0 else {} }}'
     restart_policy: '{{ "unless-stopped" if recovery_rehearsal_persist | default(false) | bool else "no" }}'
     rehearsal_services:
       marzban: marzban

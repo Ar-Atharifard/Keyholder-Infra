@@ -14,12 +14,14 @@ from pathlib import Path
 from typing import Any
 
 API_CHECK = r"""
-import base64, hashlib, json, sqlite3
+import base64, hashlib, json
 from urllib.error import HTTPError
 from urllib.request import Request, ProxyHandler, build_opener
 from urllib.parse import urlsplit
 from cryptography.fernet import Fernet
 from keyholder.config import Settings
+from keyholder.db import make_database
+from sqlalchemy import text
 s = Settings()
 assert urlsplit(s.marzban_url).hostname in ('127.0.0.1', 'localhost', '::1')
 opener = build_opener(ProxyHandler({}))
@@ -36,8 +38,10 @@ assert request('/admin/customers')[0] == 401
 assert request('/s/invalid')[0] == 404
 count = 0
 candidate = None
-with sqlite3.connect('file:/data/keyholder.db?mode=ro', uri=True) as db:
-    rows = db.execute('SELECT id,status,token_hash,token_encrypted FROM customers').fetchall()
+engine, _ = make_database(s.database_url)
+with engine.connect() as db:
+    rows = db.execute(text('SELECT id,status,token_hash,token_encrypted FROM customers')).all()
+engine.dispose()
 for identifier, status, digest, encrypted in rows:
     if not encrypted or status == 'revoked':
         continue
@@ -282,13 +286,24 @@ def main() -> None:
     os.umask(0o077)
     phase = "database"
     try:
-        volume = json.loads(run(["docker", "volume", "inspect", "keyholder_keyholder-data"]))[0]
-        count = compare_database(
-            args.bundle / "volumes/keyholder_keyholder-data/keyholder.db",
-            Path(volume["Mountpoint"]) / "keyholder.db",
-        )
-        phase = "panel identity, credentials and plans"
         manifest = json.loads((args.bundle / "manifest.json").read_text())
+        if postgres := manifest.get("postgres_databases"):
+            from postgres_database import load_config as pg_config
+            from postgres_database import verify_snapshot as verify_postgres
+
+            if len(postgres) != 1:
+                raise ValueError("Expected one Keyholder PostgreSQL database")
+            count = verify_postgres(
+                pg_config(args.bundle / postgres[0]["config"]),
+                args.bundle / postgres[0]["dump"],
+            )
+        else:
+            volume = json.loads(run(["docker", "volume", "inspect", "keyholder_keyholder-data"]))[0]
+            count = compare_database(
+                args.bundle / "volumes/keyholder_keyholder-data/keyholder.db",
+                Path(volume["Mountpoint"]) / "keyholder.db",
+            )
+        phase = "panel identity, credentials and plans"
         panel_db = Path("/var/lib/marzban/db.sqlite3")
         if entries := manifest.get("mysql_databases"):
             from mysql_database import load_config, verify_snapshot

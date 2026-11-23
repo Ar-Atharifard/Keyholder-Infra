@@ -90,7 +90,7 @@ being mistaken for deployment failures.
 
 ## MariaDB panels
 
-Keyholder keeps its own SQLite database. A MariaDB-backed Marzban panel is captured
+A MariaDB-backed Marzban panel is captured
 with `mysql: {databases/marzban.sql: /etc/keyholder/panel-database.json}` instead of
 the panel's SQLite entry. Include the database Compose project, private environment,
 client defaults file and settings JSON in the normal inventory. Never copy a live
@@ -105,3 +105,71 @@ For a planned engine migration, freeze writers, retain the original database and
 environment, compare every transferred row and foreign key, and test account writes,
 subscriptions and proxy traffic before resuming management. Never revert to an old
 database after accepting new administrative writes without reconciling those writes.
+
+### Keyholder on PostgreSQL
+
+Use `deploy/postgres/compose.yml` as a third Keyholder Compose file after
+`deploy/compose.host.yml`. Select a reviewed, digest-pinned official PostgreSQL
+18 image in the project's private `.env`. The service listens on foreign host
+loopback TCP 15432 and authenticates the API with a dedicated application role.
+Place `deploy/postgres/init-role.sh` at `/srv/keyholder/postgres/init-role.sh` and
+store the two passwords as `admin-password` and `app-password` in
+`/etc/keyholder/postgres-secrets`. Give the selected image's PostgreSQL OS user
+read access to those two files and restrict directory traversal to that identity
+and root. Confirm the file access using the exact selected image. Set the API
+connection in `KEYHOLDER_CONTAINER_DATABASE_URL` with the application role and
+URL-encoded application password. Keep the existing vault encryption key.
+
+For offsite capture, replace Keyholder's SQLite entry with the following
+configuration. Continue capturing Marzban according to its own engine.
+
+```json
+{
+  "postgres": {
+    "databases/keyholder.pgdump": "/etc/keyholder/postgres-database.json"
+  }
+}
+```
+
+The root-owned `0600` settings JSON contains
+`{"container":"keyholder-postgres","database":"keyholder","role":"keyholder"}`.
+Include it, the role initializer, private credential files and recovery helper
+in the restore inventory. Capture the `keyholder-postgres` container to retain
+the exact image and Compose dependencies. Use `postgres_backup_config` in the
+host dispatcher for on-demand backups and include the recovery credentials in
+its private extra backups. Backup uses a custom-format `pg_dump`; fresh-host
+recovery starts PostgreSQL first and imports into an empty database. The bundled
+verification restores a disposable reference database and compares rows.
+
+### Cutover with zero lost writes
+
+Rehearse the transfer and restore complete encrypted backups on a disposable host
+before requesting cutover approval. Measure memory, disk use, restore time and
+subscription response times. Test write paths against synthetic data in rehearsal.
+
+1. Pause and drain Keyholder admin clients, bots, scheduled jobs and any in-flight
+   work that also alters Marzban or receipt storage. Stop the old API and verify that
+   no process can write to SQLite. No customer operations should be acknowledged
+   while writes are paused.
+2. Take the final SQLite backup with its backup API so it includes committed WAL
+   data. Preserve an untouched, verified backup, the original volume, the previous
+   API image and its configuration and vault key. Upgrade a working copy of the
+   backup, import it into an empty PostgreSQL database and require row-for-row
+   verification to pass.
+3. Keep writers blocked while checking the candidate API through read-only database
+   access and subscription requests. Verify a new encrypted offsite capture of
+   PostgreSQL, the vault key and any retained receipts. Confirm PostgreSQL is the
+   only destination reachable by writers before reopening them.
+4. Before any new write is accepted, you can roll back to the untouched SQLite
+   volume and the previous API release. Once PostgreSQL has accepted writes, keep it
+   authoritative. Recover that database or reconcile all later database, panel and
+   receipt changes before switching engines again. Rehearse both rollback paths.
+
+A periodic dump has a recovery point equal to the last completed backup. Zero
+lost acknowledged database writes after loss of the primary host requires
+a synchronous standby on a separate failure domain, with commits waiting for
+durable WAL on that standby, and a tested failover that fences the old primary.
+Writes wait if the required standby is unavailable. Keep versioned offsite
+backups for operator errors and corruption. Receipt images and Marzban changes
+need their own durability and reconciliation rules. PostgreSQL protects the
+records stored in PostgreSQL.

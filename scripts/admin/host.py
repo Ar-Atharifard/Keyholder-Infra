@@ -27,6 +27,7 @@ def configuration() -> dict[str, Any]:
         "extra_backups": {},
         "sqlite_backups": {},
         "mysql_backups": {},
+        "postgres_backup_config": None,
         "tls_tool": "/usr/local/lib/keyholder-admin/tls.py",
         "telegram_api_base": "https://api.telegram.org",
         "monitor_tool": "/usr/local/lib/keyholder-admin/monitor.py",
@@ -368,64 +369,98 @@ def execute(payload: dict[str, Any]) -> dict[str, Any]:
             pass
         return {"ok": True, "result": {"delivered": True}}
     if operation == "backup":
+        import shutil
+
         item = inspect(container)
-        source = next(
-            Path(m["Source"]) / "keyholder.db"
-            for m in item["Mounts"]
-            if m["Destination"] == "/data" and m["Type"] == "volume"
+        database_url = next(
+            (
+                entry.partition("=")[2]
+                for entry in item.get("Config", {}).get("Env", [])
+                if entry.startswith("KEYHOLDER_DATABASE_URL=")
+            ),
+            "sqlite:",
         )
+        driver = database_url.partition(":")[0]
+        postgres = driver in {"postgresql", "postgresql+psycopg"}
+        if not postgres and driver not in {"sqlite", "sqlite+pysqlite"}:
+            raise ValueError("Unsupported Keyholder database engine for backup")
+        if postgres and not config["postgres_backup_config"]:
+            raise ValueError("PostgreSQL backup settings are required")
         folder = Path(config["backup_dir"])
         folder.mkdir(mode=0o700, exist_ok=True)
         if folder.is_symlink() or folder.stat().st_uid != 0 or folder.stat().st_mode & 0o077:
             raise ValueError("Backup directory must be root-only")
-        destination = folder / (
-            datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")  # noqa: UP017
-            + ".sqlite3"
+        recovery = folder / datetime.datetime.now(datetime.timezone.utc).strftime(  # noqa: UP017
+            "%Y%m%dT%H%M%S.%fZ"
         )
-        tool = Path(__file__).resolve().parents[1] / "backup_database.py"
-        subprocess.run(
-            [sys.executable, str(tool), "--source", str(source), "--destination", str(destination)],
-            capture_output=True,
-            timeout=40,
-            check=True,
-        )
-        # The encrypted vault needs its server-only key; keep it with a root-only recovery set.
-        import shutil
+        sqlite_tool = Path(__file__).resolve().parents[1] / "backup_database.py"
+        reserved = {"keyholder.env", "keyholder.sqlite3", "keyholder.pgdump"}
+        with tempfile.TemporaryDirectory(dir=folder, prefix=".capture-") as staging:
+            bundle = Path(staging)
+            if postgres:
+                subprocess.run(
+                    [
+                        sys.executable,
+                        "/usr/local/lib/keyholder-recovery/postgres_database.py",
+                        "dump",
+                        "--config",
+                        config["postgres_backup_config"],
+                        "--file",
+                        str(bundle / "keyholder.pgdump"),
+                    ],
+                    capture_output=True,
+                    timeout=200,
+                    check=True,
+                )
+            else:
+                source = next(
+                    Path(m["Source"]) / "keyholder.db"
+                    for m in item["Mounts"]
+                    if m["Destination"] == "/data" and m["Type"] == "volume"
+                )
+                subprocess.run(
+                    [
+                        sys.executable,
+                        str(sqlite_tool),
+                        "--source",
+                        str(source),
+                        "--destination",
+                        str(bundle / "keyholder.sqlite3"),
+                    ],
+                    capture_output=True,
+                    timeout=40,
+                    check=True,
+                )
+            shutil.copy2(config["env_file"], bundle / "keyholder.env")
+            (bundle / "keyholder.env").chmod(0o600)
+            for name, source in config["extra_backups"].items():
+                if Path(name).name != name or name in reserved:
+                    raise ValueError("Invalid backup destination")
+                shutil.copy2(source, bundle / name)
+                (bundle / name).chmod(0o600)
+            for name, source in config["sqlite_backups"].items():
+                if Path(name).name != name or name in reserved:
+                    raise ValueError("Invalid SQLite backup destination")
+                subprocess.run(
+                    [
+                        sys.executable,
+                        str(sqlite_tool),
+                        "--source",
+                        str(source),
+                        "--destination",
+                        str(bundle / name),
+                    ],
+                    capture_output=True,
+                    timeout=40,
+                    check=True,
+                )
+            from scripts.mysql_database import dump, load_config
 
-        recovery = folder / destination.stem
-        recovery.mkdir(mode=0o700)
-        shutil.copy2(destination, recovery / "keyholder.sqlite3")
-        shutil.copy2(config["env_file"], recovery / "keyholder.env")
-        (recovery / "keyholder.env").chmod(0o600)
-        for name, backup_source in config["extra_backups"].items():
-            if Path(name).name != name or name in {"keyholder.env", "keyholder.sqlite3"}:
-                raise ValueError("Invalid backup destination")
-            shutil.copy2(backup_source, recovery / name)
-            (recovery / name).chmod(0o600)
-        for name, source in config["sqlite_backups"].items():
-            if Path(name).name != name or name in {"keyholder.env", "keyholder.sqlite3"}:
-                raise ValueError("Invalid SQLite backup destination")
-            subprocess.run(
-                [
-                    sys.executable,
-                    str(tool),
-                    "--source",
-                    str(source),
-                    "--destination",
-                    str(recovery / name),
-                ],
-                capture_output=True,
-                timeout=40,
-                check=True,
-            )
-        from scripts.mysql_database import dump, load_config
-
-        for name, settings in config["mysql_backups"].items():
-            if Path(name).name != name or name in {"keyholder.env", "keyholder.sqlite3"}:
-                raise ValueError("Invalid database backup destination")
-            dump(load_config(Path(settings)), recovery / name)
-        # The complete recovery directory already contains this verified snapshot.
-        destination.unlink()
+            for name, settings in config["mysql_backups"].items():
+                if Path(name).name != name or name in reserved:
+                    raise ValueError("Invalid database backup destination")
+                dump(load_config(Path(settings)), bundle / name)
+            bundle.rename(recovery)
         retain = max(2, int(config["backup_retention_count"]))
         complete = sorted(
             [
@@ -434,7 +469,9 @@ def execute(payload: dict[str, Any]) -> dict[str, Any]:
                 if entry.is_dir()
                 and not entry.is_symlink()
                 and re.fullmatch(r"[0-9]{8}T[0-9]{6}\.[0-9]+Z", entry.name)
-                and (entry / "keyholder.sqlite3").is_file()
+                and any(
+                    (entry / name).is_file() for name in ("keyholder.sqlite3", "keyholder.pgdump")
+                )
                 and (entry / "keyholder.env").is_file()
             ],
             reverse=True,
