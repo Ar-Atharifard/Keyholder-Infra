@@ -137,7 +137,11 @@ Include it, the role initializer, private credential files and recovery helper
 in the restore inventory. Capture the `keyholder-postgres` container to retain
 the exact image and Compose dependencies. Use `postgres_backup_config` in the
 host dispatcher for on-demand backups and include the recovery credentials in
-its private extra backups. Backup uses a custom-format `pg_dump`; fresh-host
+its private extra backups. For a packaged operator installation, deploy the
+PostgreSQL-aware infrastructure wheel through the package installer and retain
+the generated launchers. Before the outage window, exercise the packaged
+dispatcher with the PostgreSQL backup configuration. The recovery unit also uses
+that dispatcher for its local backup after uploading the offsite bundle. Backup uses a custom-format `pg_dump`; fresh-host
 recovery starts PostgreSQL first and imports into an empty database. The bundled
 verification restores a disposable reference database and compares rows.
 
