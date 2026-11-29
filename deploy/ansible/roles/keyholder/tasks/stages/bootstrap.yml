@@ -38,6 +38,9 @@
     state: present
     update_cache: true
     cache_valid_time: '{{ keyholder_apt_cache_valid_time | default(3600) }}'
+- name: Configure weekly root TRIM
+  ansible.builtin.include_tasks: '{{ role_path }}/tasks/root-trim.yml'
+  when: keyholder_weekly_root_trim | bool
 - name: Create Docker repository key directory
   ansible.builtin.file:
     path: /etc/apt/keyrings
@@ -101,6 +104,7 @@
   - recovery.py
   - backup_database.py
   - mysql_database.py
+  - postgres_database.py
   - storage_budget.py
 - name: Install recovery command
   ansible.builtin.copy:

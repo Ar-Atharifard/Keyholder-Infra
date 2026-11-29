@@ -6,6 +6,8 @@ all:
     recovery_targets:
       hosts:
         replacement-foreign:
+          # Opt in for discard-capable ext4 storage.
+          # keyholder_weekly_root_trim: true
           ansible_host: 192.0.2.10
           ansible_user: root
           ansible_port: 22

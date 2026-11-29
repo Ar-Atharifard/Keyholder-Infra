@@ -1,0 +1,24 @@
+[Unit]
+Description=Keyholder customer checkout Telegram bot
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+DynamicUser=true
+EnvironmentFile=/etc/keyholder/customer-bot.env
+ExecStart=/opt/keyholder-admin/bin/python -m keyholder_admin.customer_bot
+Restart=on-failure
+RestartSec=10s
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+StateDirectory=keyholder-customer-bot
+StateDirectoryMode=0700
+MemoryMax=96M
+TasksMax=16
+
+[Install]
+WantedBy=multi-user.target

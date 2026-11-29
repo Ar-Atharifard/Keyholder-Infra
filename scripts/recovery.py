@@ -32,11 +32,17 @@ try:
     from scripts.backup_database import backup_database
     from scripts.mysql_database import dump as dump_mysql
     from scripts.mysql_database import load_config as mysql_config
+    from scripts.postgres_database import dump as dump_postgres
+    from scripts.postgres_database import load_config as postgres_config
 except ModuleNotFoundError:
     from backup_database import backup_database  # type: ignore[no-redef,import-not-found]
     from mysql_database import dump as dump_mysql  # type: ignore[no-redef,import-not-found]
     from mysql_database import (
         load_config as mysql_config,  # type: ignore[no-redef,import-not-found]
+    )
+    from postgres_database import dump as dump_postgres  # type: ignore[no-redef,import-not-found]
+    from postgres_database import (
+        load_config as postgres_config,  # type: ignore[no-redef,import-not-found]
     )
 
 SCHEMA = 1
@@ -217,6 +223,21 @@ def discover(config: dict[str, Any]) -> dict[str, Any]:
     for container in result.get("containers", []):
         item = json.loads(run(["docker", "inspect", container]))[0]
         labels = item["Config"].get("Labels") or {}
+        if (
+            labels.get("com.docker.compose.project") == "keyholder"
+            and labels.get("com.docker.compose.service") == "api"
+        ):
+            postgres = any(
+                entry.startswith(
+                    (
+                        "KEYHOLDER_DATABASE_URL=postgresql:",
+                        "KEYHOLDER_DATABASE_URL=postgresql+psycopg:",
+                    )
+                )
+                for entry in item["Config"].get("Env", [])
+            )
+            if postgres != bool(result.get("postgres")):
+                raise ValueError("Keyholder recovery inventory differs from its database engine")
         paths = labels.get("com.docker.compose.project.config_files", "")
         if not paths:
             raise ValueError("Container has no deployment file inventory")
@@ -237,6 +258,7 @@ def capture(config: dict[str, Any], output: Path) -> None:
         "trees",
         "sqlite",
         "mysql",
+        "postgres",
         "containers",
         "service_id",
         "compose_files",
@@ -310,29 +332,35 @@ def capture(config: dict[str, Any], output: Path) -> None:
             relative(name)
             for item in regular_tree(root):
                 add(item, str(Path(name) / item.relative_to(root)))
-        databases = []
-        for name, settings in config.get("mysql", {}).items():
-            target = output / relative(name)
-            if name in claimed:
-                raise ValueError("Overlapping database snapshot")
-            settings_name = "rootfs/" + str(Path(settings)).lstrip("/")
-            if settings_name not in claimed:
-                raise ValueError("Database settings must be included in recovery files")
-            target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-            dump_mysql(mysql_config(Path(settings)), target)
-            records.append(
-                {
-                    "path": name,
-                    "sha256": digest(target),
-                    "size": target.stat().st_size,
-                    "mode": 0o600,
-                    "uid": 0,
-                    "gid": 0,
-                    "sqlite": False,
-                }
-            )
-            claimed.add(name)
-            databases.append({"dump": name, "config": settings_name})
+        databases: dict[str, list[dict[str, str]]] = {}
+        for kind, load, dump in (
+            ("mysql", mysql_config, dump_mysql),
+            ("postgres", postgres_config, dump_postgres),
+        ):
+            for name, settings in config.get(kind, {}).items():
+                target = output / relative(name)
+                if name in claimed:
+                    raise ValueError("Overlapping database snapshot")
+                settings_name = "rootfs/" + str(Path(settings)).lstrip("/")
+                if settings_name not in claimed:
+                    raise ValueError("Database settings must be included in recovery files")
+                target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+                dump(load(Path(settings)), target)
+                records.append(
+                    {
+                        "path": name,
+                        "sha256": digest(target),
+                        "size": target.stat().st_size,
+                        "mode": 0o600,
+                        "uid": 0,
+                        "gid": 0,
+                        "sqlite": False,
+                    }
+                )
+                claimed.add(name)
+                databases.setdefault(kind + "_databases", []).append(
+                    {"dump": name, "config": settings_name}
+                )
         images = []
         projects: dict[str, list[str]] = {}
         for container in config.get("containers", []):
@@ -379,7 +407,7 @@ def capture(config: dict[str, Any], output: Path) -> None:
                 }
             )
         manifest = {
-            "schema": 2 if databases else SCHEMA,
+            "schema": 3 if "postgres_databases" in databases else 2 if databases else SCHEMA,
             "service_id": service_id,
             "captured_at": dt.datetime.now(dt.timezone.utc).isoformat(),  # noqa: UP017
             "files": records,
@@ -389,8 +417,7 @@ def capture(config: dict[str, Any], output: Path) -> None:
                 {"name": name, "files": paths} for name, paths in projects.items()
             ],
         }
-        if databases:
-            manifest["mysql_databases"] = databases
+        manifest.update(databases)
         with (output / "manifest.json").open("x") as stream:
             json.dump(manifest, stream, indent=2)
         (output / "manifest.json").chmod(0o600)
@@ -402,7 +429,7 @@ def capture(config: dict[str, Any], output: Path) -> None:
 
 def verify(bundle: Path) -> dict[str, Any]:
     manifest = private_json(bundle / "manifest.json")
-    if manifest.get("schema") not in {SCHEMA, 2}:
+    if manifest.get("schema") not in {SCHEMA, 2, 3}:
         raise ValueError("Unsupported recovery schema")
     actual = {str(p.relative_to(bundle)) for p in regular_tree(bundle)}
     declared: set[str] = {"manifest.json"}
@@ -422,11 +449,21 @@ def verify(bundle: Path) -> dict[str, Any]:
             raise ValueError("Unsafe restored permissions")
     if actual != declared:
         raise ValueError("Recovery file inventory mismatch")
-    databases = manifest.get("mysql_databases", [])
-    if bool(databases) != (manifest["schema"] == 2):
+    mysql = manifest.get("mysql_databases", [])
+    postgres = manifest.get("postgres_databases", [])
+    if (3 if postgres else 2 if mysql else SCHEMA) != manifest["schema"]:
         raise ValueError("Database recovery inventory is missing")
     seen_databases: set[str] = set()
-    for database in databases:
+    if postgres and (
+        len(postgres) != 1
+        or "volumes/keyholder_keyholder-data/keyholder.db" in declared
+        or not any(
+            image.get("project") == "keyholder" and image.get("service") == "postgres"
+            for image in manifest.get("images", [])
+        )
+    ):
+        raise ValueError("Expected one Keyholder PostgreSQL dump and its captured image")
+    for database in (*mysql, *postgres):
         if (
             set(database) != {"dump", "config"}
             or database["dump"] not in declared
