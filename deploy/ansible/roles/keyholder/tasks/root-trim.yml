@@ -1,0 +1,60 @@
+- name: Identify the mounted root device and filesystem
+  ansible.builtin.command: findmnt --kernel --mountpoint / --nofsroot --noheadings --raw --output SOURCE,FSTYPE
+  register: root_trim_mount
+  changed_when: false
+  check_mode: false
+
+- name: Check whether the root device supports discard
+  ansible.builtin.command:
+    argv:
+    - lsblk
+    - --nodeps
+    - --bytes
+    - --noheadings
+    - --output
+    - DISC-MAX
+    - --
+    - '{{ root_trim_mount.stdout.split()[0] }}'
+  register: root_trim_discard
+  changed_when: false
+  check_mode: false
+  when: root_trim_mount.stdout.split()[-1] == 'ext4'
+
+- name: Explain skipped root TRIM
+  ansible.builtin.debug:
+    msg: Weekly root TRIM requires an ext4 root device that supports discard.
+  when: root_trim_discard.stdout | default('0') | int == 0
+
+- name: Set weekly TRIM for a supported root device
+  when: root_trim_discard.stdout | default('0') | int > 0
+  block:
+  - name: Read the persistent root mount
+    ansible.builtin.command: findmnt --fstab --mountpoint / --noheadings --raw --output FSTYPE,OPTIONS
+    register: root_trim_fstab
+    changed_when: false
+    check_mode: false
+
+  - name: Require one ext4 root entry in fstab
+    ansible.builtin.assert:
+      that:
+      - root_trim_fstab.stdout_lines | length == 1
+      - root_trim_fstab.stdout.split() | length == 2
+      - root_trim_fstab.stdout.split()[0] == 'ext4'
+      fail_msg: Review the root entry in /etc/fstab before configuring weekly TRIM.
+
+  - name: Enable the distribution's weekly TRIM timer for future boots
+    ansible.builtin.systemd_service:
+      name: fstrim.timer
+      enabled: true
+
+  - name: Disable continuous discard for the next root mount
+    vars:
+      root_options: '{{ root_trim_fstab.stdout.split()[1] }}'
+      updated_options: "{{ (root_options.split(',') | reject('in', ['discard', 'nodiscard']) | list + ['nodiscard']) | join(',') }}"
+    ansible.builtin.replace:
+      path: /etc/fstab
+      regexp: '^([ \t]*[^#\s]\S*[ \t]+/[ \t]+ext4[ \t]+){{ root_options | regex_escape }}(?=[ \t]|$)'
+      replace: '\g<1>{{ updated_options }}'
+      validate: /usr/bin/findmnt --verify --tab-file %s
+      backup: true
+    when: "'discard' in root_options.split(',')"

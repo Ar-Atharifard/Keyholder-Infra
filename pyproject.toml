@@ -3,10 +3,10 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 [project]
 name = "keyholder-infra"
-version = "0.2.2"
+version = "0.2.3"
 readme = "README.md"
 requires-python = ">=3.10"
-dependencies = ["keyholder-admin==0.2.0"]
+dependencies = ["keyholder-admin==0.2.1"]
 [project.scripts]
 keyholder-infra = "keyholder_infra.cli:main"
 [project.optional-dependencies]

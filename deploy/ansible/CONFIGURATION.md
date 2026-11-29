@@ -48,6 +48,7 @@ packages use native Python 3.10+. Core keeps Python 3.12+ inside its pinned cont
 | `bootstrap_ssh_host_key` | Per-host independently verified PUBLIC server key |
 | `keyholder_apt_cache_valid_time` | 3600 seconds |
 | `keyholder_bootstrap_packages` | ca-certificates, python3, python3-venv, restic, curl |
+| `keyholder_weekly_root_trim` | Off by default. Set to `true` on a foreign host in inventory to use weekly TRIM on discard-capable ext4 storage. |
 | `keyholder_package_python`, `keyholder_package_python_packages` | `/usr/bin/python3`; python3 and python3-venv |
 | `keyholder_docker_channel`, `keyholder_docker_packages` | stable; Docker CE/containerd/Compose packages; apt `name=version` pins are supported |
 | `domestic_node_python` | `/usr/bin/python3`; must match captured node binary wheels |
@@ -57,6 +58,12 @@ packages use native Python 3.10+. Core keeps Python 3.12+ inside its pinned cont
 | `recovery_snapshot` | Full 64-character snapshot ID for production; `latest` allowed only for rehearsal |
 | `recovery_repository`, `recovery_repository_password`, `recovery_repository_environment` | Existing repository and backend credentials; secrets file only |
 | `deployment_known_hosts_file` | Private controller known_hosts, populated only from configured verified public keys |
+
+Weekly root TRIM uses the distribution's `fstrim.timer`. Bootstrap enables the
+timer for future boots and backs up `/etc/fstab` when replacing continuous
+`discard` with `nodiscard`. The mount change takes effect at the next boot.
+Bootstrap leaves the active mount and timer state alone. After boot, check
+`findmnt -no OPTIONS /` and `systemctl list-timers fstrim.timer`.
 
 ## Secrets and noninteractive runs
 

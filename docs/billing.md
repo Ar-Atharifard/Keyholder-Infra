@@ -204,3 +204,20 @@ production/customer acceptance gates, and test on synthetic isolated infrastruct
 Before production activation: review cleanup previews, account-wide usage, B2 scope,
 actual bundle size, deployed image/schema, credentials and a tested rollback/restore.
 Storage configuration and local tests do not prove a full two-server recovery time.
+
+## Customer Telegram service
+
+Deploy a matching Core image and the admin wheel that contains
+`keyholder_admin.customer_bot`. Apply Alembic revision 0007 before enabling the
+customer service. Keep the core checkout settings and the customer bot's
+`KEYHOLDER_CHECKOUT_KEY` in private configuration. Install
+`deploy/systemd/keyholder-customer-bot.service`, fill a root-only
+`/etc/keyholder/customer-bot.env` from the example, and configure the owner's
+management bot with `KEYHOLDER_MANAGEMENT_CHECKOUT=true`.
+
+Before launch, verify the bank app accepts the odd transfer amounts and exposes
+the credited amount, timestamp, and reference at the needed precision. Exercise
+both launch languages, the editable checkout message, owner review, and customer
+status updates with a disposable setup. Include the customer bot environment
+and unit in encrypted recovery, then start the bot only after fencing the old
+polling process. Keep `/checkout/` on the private API listener.
