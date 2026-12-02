@@ -60,7 +60,7 @@ for VM exercises. Use the recovery runbook for acceptance after an actual restor
 - [Operations](docs/operations.md) and [alerts](docs/alerts.md)
 - [Development](docs/development.md)
 
-[Keyholder](https://github.com/Ar-Atharifard/Marzban-Keyholder) provides the backend.
+[Keyholder](https://github.com/Ar-Atharifard/Keyholder) provides the backend.
 [Keyholder Admin](https://github.com/Ar-Atharifard/Keyholder-Admin) provides the CLI
 and Telegram client. Deployment pins the image digest and verifies wheel checksums.
 
