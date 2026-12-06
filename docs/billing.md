@@ -221,3 +221,18 @@ both launch languages, the editable checkout message, owner review, and customer
 status updates with a disposable setup. Include the customer bot environment
 and unit in encrypted recovery, then start the bot only after fencing the old
 polling process. Keep `/checkout/` on the private API listener.
+
+### Self-service checkout rollout
+
+The self-service catalog requires Alembic revision 0008 and matching Core and
+admin packages. Put `KEYHOLDER_CHECKOUT_SHOP_PLANS` in private Core
+configuration and the shop channel and support usernames in the customer
+bot environment. Give the customer bot administrator access to the configured
+channel. Provide only its Telegram token to the management bot when enabling
+image receipt review.
+
+Validate new service, renewal, rejection, a trial, and an approval retry in an
+isolated setup. Confirm that unmatched and duplicate proofs are handled before
+opening the channel to customers. The self-service shop uses Telegram for receipt
+image relay. The existing B2 receipt and recovery budgets apply to the separate
+archive and recovery workflows.
