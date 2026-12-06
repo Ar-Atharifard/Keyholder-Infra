@@ -62,6 +62,7 @@ def test_ssh_transition_retains_access_then_enforces_keys(
         text = (tmp_path / "sshd_config").read_text()
         assert text.startswith("Port 2222\nPermitRootLogin no\nPasswordAuthentication no\n")
         assert "AuthenticationMethods publickey\n" in text
+        assert "X11Forwarding no\n" in text
         if socket_active:
             assert run.call_args_list[-3].args == ("/usr/sbin/sshd", "-t")
             assert run.call_args_list[-2].args == ("systemctl", "daemon-reload")

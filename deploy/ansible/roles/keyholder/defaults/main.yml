@@ -1,6 +1,8 @@
 recovery_target_is_disposable: '{{ deployment_empty_hosts_confirmed | bool }}'
 recovery_environment: production
 keyholder_weekly_root_trim: false
+keyholder_journal_max_use: ""
+keyholder_remove_duplicate_syslog: false
 recovery_bundle: /var/lib/keyholder-recovery/downloaded/var/lib/keyholder-recovery/bundle
 recovery_stage: /var/lib/keyholder-recovery/staged
 recovery_compose_projects: []

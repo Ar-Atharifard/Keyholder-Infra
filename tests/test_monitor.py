@@ -374,3 +374,20 @@ def test_mysql_user_monitoring_uses_same_alert_policy(tmp_path, monkeypatch):
     assert "quota exhausted" in alerts["user:1:account"]
     assert "INTERVAL 7 DAY" in calls[1]
     assert not (tmp_path / "unused.sqlite3").exists()
+
+
+@pytest.mark.parametrize(
+    ("io", "cpu", "expected"),
+    [
+        (85, 0, "I/O stalls"),
+        (0, 60, "CPU contention"),
+        (85, 60, "I/O stalls (85% full pressure); CPU contention"),
+        (None, None, "cause unclear"),
+    ],
+)
+def test_load_alert_classifies_recent_pressure(monkeypatch, io, cpu, expected):
+    def pressure(resource, scope):
+        return {("io", "full"): io, ("cpu", "some"): cpu}[resource, scope]
+
+    monkeypatch.setattr(monitor, "pressure_avg10", pressure)
+    assert expected in monitor.load_alert(5.7, 2)

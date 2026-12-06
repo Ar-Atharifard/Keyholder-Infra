@@ -13,6 +13,18 @@
   ansible.builtin.stat:
     path: /etc/systemd/system/keyholder-tls.timer
   register: recovery_tls_timer
+- name: Detect restored Google egress health checks
+  ansible.builtin.stat:
+    path: /etc/systemd/system/keyholder-google-egress-check.timer
+  register: recovery_google_egress_timer
+- name: Activate Google egress health checks after handover
+  ansible.builtin.systemd_service:
+    name: keyholder-google-egress-check.timer
+    enabled: true
+    state: started
+  when:
+  - recovery_activate_jobs | default(false) | bool
+  - recovery_google_egress_timer.stat.exists
 - name: Validate all operational prerequisites before enabling any job
   ansible.builtin.script:
     cmd: '{{ playbook_dir }}/../../../scripts/operations_check.py prerequisites'
@@ -65,6 +77,10 @@
   ansible.builtin.stat:
     path: /etc/systemd/system/keyholder-cpu-watch.timer
   register: recovery_cpu_watch
+- name: Detect optional I/O attribution service
+  ansible.builtin.stat:
+    path: /etc/systemd/system/keyholder-io-watch.service
+  register: recovery_io_watch
 - name: Create CPU history directory before systemd opens its output file
   ansible.builtin.file:
     path: /var/log/keyholder-cpu
@@ -72,7 +88,7 @@
     owner: root
     group: root
     mode: '0700'
-  when: recovery_cpu_watch.stat.exists
+  when: recovery_cpu_watch.stat.exists or recovery_io_watch.stat.exists
 - name: Activate captured CPU history after handover
   ansible.builtin.systemd_service:
     name: keyholder-cpu-watch.timer
@@ -82,10 +98,6 @@
   - recovery_activate_jobs | default(false) | bool
   - recovery_cpu_watch.stat.exists
 
-- name: Detect optional I/O attribution service
-  ansible.builtin.stat:
-    path: /etc/systemd/system/keyholder-io-watch.service
-  register: recovery_io_watch
 - name: Enable captured I/O attribution after handover
   ansible.builtin.systemd_service:
     name: keyholder-io-watch.service

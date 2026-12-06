@@ -93,6 +93,9 @@
       name: ../roles/keyholder
       tasks_from: stages/host-security
       public: true
+  - name: Configure weekly root TRIM on the new gateway
+    ansible.builtin.include_tasks: ../roles/keyholder/tasks/root-trim.yml
+    when: keyholder_weekly_root_trim | bool
   - name: Write verified controller SSH aliases for streaming transfer
     ansible.builtin.copy:
       dest: '{{ replacement_ssh_config }}'

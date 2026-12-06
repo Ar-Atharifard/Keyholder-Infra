@@ -41,6 +41,9 @@
 - name: Configure weekly root TRIM
   ansible.builtin.include_tasks: '{{ role_path }}/tasks/root-trim.yml'
   when: keyholder_weekly_root_trim | bool
+- name: Apply the selected host logging policy
+  ansible.builtin.include_tasks: '{{ role_path }}/tasks/host-logging.yml'
+  when: keyholder_journal_max_use | length > 0 or keyholder_remove_duplicate_syslog | bool
 - name: Create Docker repository key directory
   ansible.builtin.file:
     path: /etc/apt/keyrings

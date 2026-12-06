@@ -1,0 +1,73 @@
+- name: Validate the journal size limit
+  ansible.builtin.assert:
+    that: keyholder_journal_max_use is match('^[1-9][0-9]*[MG]$')
+  when: keyholder_journal_max_use | length > 0
+
+- name: Create the journal configuration directory
+  ansible.builtin.file:
+    path: /etc/systemd/journald.conf.d
+    state: directory
+    mode: '0755'
+  when: keyholder_journal_max_use | length > 0
+
+- name: Install the journal size limit
+  ansible.builtin.copy:
+    dest: /etc/systemd/journald.conf.d/60-keyholder-retention.conf
+    content: |
+      [Journal]
+      SystemMaxUse={{ keyholder_journal_max_use }}
+    owner: root
+    group: root
+    mode: '0644'
+  register: keyholder_journal_policy
+  when: keyholder_journal_max_use | length > 0
+
+- name: Apply the journal size limit
+  ansible.builtin.systemd_service:
+    name: systemd-journald
+    state: restarted
+  when: keyholder_journal_policy.changed
+
+- name: Detect the distribution rsyslog rules
+  ansible.builtin.stat:
+    path: /etc/rsyslog.d/50-default.conf
+  register: keyholder_syslog_rules
+  when: keyholder_remove_duplicate_syslog | bool
+
+- name: Remove the duplicate general syslog sink
+  when:
+  - keyholder_remove_duplicate_syslog | bool
+  - keyholder_syslog_rules.stat.isreg | default(false)
+  block:
+  - name: Comment out only the distribution catch-all file rule
+    ansible.builtin.replace:
+      path: /etc/rsyslog.d/50-default.conf
+      regexp: '^(\*\.\*;auth,authpriv\.none[ \t]+-?/var/log/syslog[ \t]*)$'
+      replace: '# \1'
+      backup: true
+    register: keyholder_syslog_change
+
+  - name: Validate and apply the revised rsyslog rules
+    when: keyholder_syslog_change.changed and not ansible_check_mode
+    block:
+    - name: Validate the full rsyslog configuration
+      ansible.builtin.command: rsyslogd -N1
+      changed_when: false
+    - name: Apply the revised rsyslog rules
+      ansible.builtin.systemd_service:
+        name: rsyslog
+        state: restarted
+    rescue:
+    - name: Restore the previous rsyslog rules
+      ansible.builtin.copy:
+        src: '{{ keyholder_syslog_change.backup_file }}'
+        dest: /etc/rsyslog.d/50-default.conf
+        remote_src: true
+        mode: preserve
+    - name: Restore the previous rsyslog service configuration
+      ansible.builtin.systemd_service:
+        name: rsyslog
+        state: restarted
+    - name: Stop after rolling back the logging change
+      ansible.builtin.fail:
+        msg: The revised rsyslog configuration failed validation or startup and was rolled back.

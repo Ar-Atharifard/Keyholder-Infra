@@ -1,0 +1,25 @@
+[Unit]
+Description=Restore hostnames for selected Google traffic before Psiphon
+Wants=keyholder-google-egress.service
+After=keyholder-google-egress.service
+Before=keyholder-foreign-exit.service
+
+[Service]
+Type=exec
+User=keyholder-exit
+Group=keyholder-exit
+Environment=XRAY_LOCATION_ASSET=/var/lib/marzban/xray-core
+ExecStart=/var/lib/marzban/xray-core/xray-kh-sockslock2 run -config /etc/keyholder-foreign-exit/google-hostname.json
+Restart=on-failure
+RestartSec=3s
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+IPAddressDeny=any
+IPAddressAllow=localhost
+
+[Install]
+WantedBy=multi-user.target

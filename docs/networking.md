@@ -46,6 +46,60 @@ Do not redirect canonical links or cache bearer responses. Rollback deletes only
 the Worker. [Cloudflare limits](https://developers.cloudflare.com/workers/platform/limits/),
 [logging](https://developers.cloudflare.com/workers/observability/logs/workers-logs/).
 
+## Selective WARP egress
+
+`scripts/warp_exit.py` renders a candidate from the shared Xray exit config and
+a private WireGuard settings JSON file. Pass both paths in that order and direct
+stdout to a protected candidate file. The settings include the device key, tunnel
+addresses, peer and registration's three reserved bytes. The rendered config
+contains both WARP and existing exit credentials.
+
+The renderer uses the same Gemini and NotebookLM hostname families as the SOCKS
+variant below. It runs after the existing deny rules and leaves the default
+exit and shared DNS inbound on their current routes. Render from a baseline
+config before adding either Google egress variant.
+
+Test a real signed-out Gemini prompt and a signed-in NotebookLM session on an
+isolated listener first. A reconnect can reuse the previous public IP.
+Activate only in an approved window, with a permissions-preserving backup and
+validation under the Xray service account. Restoring that backup and restarting
+the exit rolls back the change. The existing recovery bundle captures the
+installed exit config. [Xray WARP documentation](https://xtls.github.io/en/document/level-2/warp.html)
+
+## Selective Google egress with a SOCKS upstream
+
+`scripts/google_egress_route.py` renders a candidate config from stdin. Its
+rules follow the existing deny rules and restrict the local SOCKS outbound to
+the customer exit inbound and the Gemini/NotebookLM hostname families. The API
+rule covers service-named hosts under Google's API namespaces, including the
+Gemini web backend. URLs on a matched hostname use the same exit. A new hostname
+outside those families needs a reviewed rule. Validate the candidate with the
+installed Xray binary and service account before switching, and test real app
+actions alongside unrelated traffic.
+
+The optional `scripts/google_egress_failover.py` renderer takes private
+WireGuard settings and creates an independent loopback helper. It uses WARP
+for matching TCP traffic when the Xray HTTPS probe passes and uses the existing
+Psiphon listener when WARP is unavailable. WARP DNS stays inside WireGuard.
+Unknown destinations at the helper and UDP to matched destinations at the
+shared exit are blocked. Other destinations stay on the shared exit's default
+route. The probe checks Gemini reachability. If the web app rejects an otherwise
+healthy exit, render the helper with `--force-psiphon` and verify a real prompt
+before restoring automatic selection.
+
+The optional transport and watchdog units use a private listener. The watchdog
+retries confirmed transport failures three times, then pauses and exposes its
+failure to the existing failed-unit monitor. A working HTTPS trace verifies
+transport only. If Gemini returns a region error, run on the exit host:
+
+```sh
+sudo python3 /usr/local/libexec/keyholder/google_egress_check.py --reconnect
+```
+
+Then verify a real prompt. This restarts the upstream helper and can interrupt
+sessions using it. For rollback, restore the pre-change exit config and restart
+the shared Xray exit before disabling the helper and its watchdog.
+
 ## Personal DNSTT
 
 DNSTT is an optional owner recovery tool, outside customer subscriptions,
