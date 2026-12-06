@@ -207,32 +207,30 @@ Storage configuration and local tests do not prove a full two-server recovery ti
 
 ## Customer Telegram service
 
-Deploy a matching Core image and the admin wheel that contains
-`keyholder_admin.customer_bot`. Apply Alembic revision 0007 before enabling the
-customer service. Keep the core checkout settings and the customer bot's
-`KEYHOLDER_CHECKOUT_KEY` in private configuration. Install
-`deploy/systemd/keyholder-customer-bot.service`, fill a root-only
-`/etc/keyholder/customer-bot.env` from the example, and configure the owner's
-management bot with `KEYHOLDER_MANAGEMENT_CHECKOUT=true`.
+Use matching Core and Keyholder Admin releases. Back up the database and token
+encryption key, then apply Alembic revision **0008** before starting the shop.
+Keep the checkout API private and use root-only environment files.
 
-Before launch, verify the bank app accepts the odd transfer amounts and exposes
-the credited amount, timestamp, and reference at the needed precision. Exercise
-both launch languages, the editable checkout message, owner review, and customer
-status updates with a disposable setup. Include the customer bot environment
-and unit in encrypted recovery, then start the bot only after fencing the old
-polling process. Keep `/checkout/` on the private API listener.
+| Component | Private configuration |
+| --- | --- |
+| Core | Set the checkout key, bot username, receiving account alias, card and holder. Set `KEYHOLDER_CHECKOUT_SHOP_PLANS='{"10":80000}'` to offer 10 GB at 80,000 toman. Add approved prices for other plans. |
+| Customer bot | Use [customer-bot.env.example](../deploy/customer-bot.env.example) with the matching checkout key and a dedicated Telegram token. Set the channel and support usernames, including `@`. Make the customer bot an admin of the channel so membership checks work. |
+| Management bot | Set `KEYHOLDER_MANAGEMENT_CHECKOUT=true`. Copy the customer bot token into its protected environment if you accept image receipts. |
 
-### Self-service checkout rollout
+Install [keyholder-customer-bot.service](../deploy/systemd/keyholder-customer-bot.service)
+and stop any previous poller for the same token before starting it. Include the
+service configuration in encrypted recovery.
 
-The self-service catalog requires Alembic revision 0008 and matching Core and
-admin packages. Put `KEYHOLDER_CHECKOUT_SHOP_PLANS` in private Core
-configuration and the shop channel and support usernames in the customer
-bot environment. Give the customer bot administrator access to the configured
-channel. Provide only its Telegram token to the management bot when enabling
-image receipt review.
+Before launch, test both languages and the channel gate, then a trial, new
+purchase, renewal, rejection and approval retry. Verify text and image delivery
+to the owner and confirm that the customer receives the service update.
+If rollout needs to stop, stop new checkout orders and retain the database and
+pending orders for reconciliation. Revision 0008 refuses downgrade once shop
+data exists.
 
-Validate new service, renewal, rejection, a trial, and an approval retry in an
-isolated setup. Confirm that unmatched and duplicate proofs are handled before
-opening the channel to customers. The self-service shop uses Telegram for receipt
-image relay. The existing B2 receipt and recovery budgets apply to the separate
-archive and recovery workflows.
+Receipt images in this flow are relayed through Telegram. The separate receipt
+archive and recovery workflows keep their existing storage budgets.
+
+For linked-account exact-amount checkout, leave the fixed catalog and shop
+channel unset. Configure per-GB pricing and verify the bank app displays the
+required amount and time precision.
