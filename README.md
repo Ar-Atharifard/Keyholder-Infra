@@ -1,63 +1,70 @@
-# keyholder-infra — PRIVATE
+# Keyholder Infra
 
-Operational deployment, networking, monitoring, recovery, host dispatch and personal
-tooling for this VPN service. Keep this repository private. Credentials, customer
-DBs, archives and repository passwords remain outside Git; `.private` is ignored.
-No remote was created or published by the local repository split.
+Ansible playbooks and supporting tools for deploying and recovering Keyholder, a
+backend for managing proxy subscriptions through Marzban.
 
-## Deploy an existing service onto replacement VPSes
+## What it covers
 
-Prepare native Ansible inventory, deployment settings and secrets once:
+- Prepare replacement Linux VPSs and restore an existing Keyholder deployment.
+- Restore application data, configuration, and the pinned software artifacts.
+- Configure the foreign backend host and domestic entry host, then check the pair.
+- Run encrypted restic backups, collect health checks, and deliver operational alerts.
+- Rehearse a restore in an isolated VM, or exercise the paired setup in a two-VM lab.
+
+The [Ansible quick start](deploy/ansible/QUICKSTART.md) documents the recovery
+sequence. You supply existing hosts, a compatible backup, verified SSH host keys,
+and DNS changes. The playbooks restore an existing deployment.
+
+## Quick start
+
+Use Python 3.12+ on the controller. Target hosts need SSH and root or working
+privilege escalation. The documented amd64 targets are Ubuntu 22.04, Ubuntu 24.04,
+and Debian 13. Check the [configuration guide](deploy/ansible/CONFIGURATION.md)
+for captured package and node runtime requirements.
+
+For an isolated foreign restore rehearsal:
 
 ```sh
-./deploy/setup
-```
-
-Then one Ansible invocation per VPS:
-
-```sh
-./deploy/restore-foreign
-./deploy/restore-domestic
-```
-
-An isolated VM has its own command:
-
-```sh
+./deploy/setup rehearsal
+# Fill the inventory, settings, and secrets under .private/rehearsal/.
 ./deploy/rehearse
 ```
 
-There are no runtime configuration prompts, second-terminal credential commands or
-custom replacement-plan generator. Verified server public keys, a pinned backup
-snapshot and explicit handover declarations are supplied in files. Standard Ansible
-Vault is supported. Direct `ansible-playbook` usage works too.
+For replacement VPSs, use `./deploy/setup` to prepare `.private/production/`. Follow
+the handover steps in the quick start before running `./deploy/restore-foreign`
+and then `./deploy/restore-domestic`. Keep credentials, databases, and backup
+archives outside Git. Store recovery credentials in Ansible Vault or protected files.
 
-Read [QUICKSTART](deploy/ansible/QUICKSTART.md) and
-[configuration](deploy/ansible/CONFIGURATION.md). These restore a compatible existing
-backup, not a new business stack from scratch. The full two-host VM rehearsal remains
-required before production acceptance. Old-server shutdown and DNS management are
-external prerequisites, checked/declared rather than prompted for mid-run.
+## Repository layout
 
-## Ownership and packages
+| Path | Contents |
+| --- | --- |
+| [`deploy/ansible/`](deploy/ansible/) | Playbooks, shared roles, and example configuration |
+| [`deploy/recovery/`](deploy/recovery/) | Backup configuration and recovery entry point |
+| [`deploy/systemd/`](deploy/systemd/) | Service and timer definitions |
+| [`scripts/`](scripts/) | Monitoring, recovery, and host administration tools |
+| [`docs/`](docs/) | Operator guides and runbooks |
 
-`deploy/ansible/playbooks` exposes foreign/domestic/rehearsal entrypoints and separately
-scoped maintenance operations. One `keyholder` role contains internal reusable
-lifecycle tasks and defaults. No networking/monitoring/recovery repository split is
-needed. Operational scripts, service definitions and documentation remain here.
+## Validation
 
-Public core is `../keyholder`; public admin is `../keyholder-admin` in the optional
-source workspace. Neither public repository depends on this private checkout.
-Production consumes pinned core image digests and checksum-verified admin/infra
-wheels. `releases/example.json` intentionally refuses use until real release pins
-replace placeholders. Recovery saves the lock and artifacts and reconstructs the
-package environment offline, rather than archiving installed virtual environments.
+[Infrastructure syntax](.github/workflows/syntax.yml) checks the shell entry points
+and Ansible playbooks. The manual [integration workflow](.github/workflows/integration.yml)
+uses pinned core and client revisions to run tests, lint, package builds, and an
+offline package recovery check. See the [lab guide](docs/development.md#debian-lab-recovery-exercise)
+for VM exercises. Use the recovery runbook for acceptance after an actual restore.
 
-The private dispatcher invokes the installed core administrative API bridge; the old
-injected worker remains an explicit legacy option. Core owns panel credentials and
-account logic. Private bot/CLI adapters compose the public admin package.
+## Documentation
 
-Host admin tools require Python 3.10+; controller/core require 3.12+. The optional
-developer workspace uses `uv sync --extra dev` and public source paths; tests live
-under `tests`. Production never relies on source submodules or workspace paths.
+- [Backup and recovery](docs/disaster-recovery.md)
+- [Replace only the foreign VPS](docs/foreign-migration.md)
+- [Operations](docs/operations.md) and [alerts](docs/alerts.md)
+- [Development](docs/development.md)
 
-Publishing, real release selection and production rollout are separate from this
-local reorganization. Moving files does not remove earlier public-history exposure.
+[Keyholder](https://github.com/Ar-Atharifard/Keyholder) provides the backend.
+[Keyholder Admin](https://github.com/Ar-Atharifard/Keyholder-Admin) provides the CLI
+and Telegram client. Deployment pins the image digest and verifies wheel checksums.
+
+Developed with substantial direct assistance from OpenAI Codex. Human maintainers
+review changes and remain responsible for operation.
+
+[MIT license](LICENSE).
