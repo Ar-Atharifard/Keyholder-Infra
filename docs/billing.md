@@ -219,7 +219,14 @@ Keep the checkout API private and use root-only environment files.
 
 Install [keyholder-customer-bot.service](../deploy/systemd/keyholder-customer-bot.service)
 and stop any previous poller for the same token before starting it. Include the
-service configuration in encrypted recovery.
+service configuration in encrypted recovery. Add
+`/etc/keyholder/customer-bot.env` and
+`/etc/systemd/system/keyholder-customer-bot.service` to the private capture
+plan's `files` map under their `rootfs/` paths. After recovery, start the
+customer poller only after the previous instance has stopped.
+
+Keep the receiving account alias tied to the same card while its orders can
+still be paid or reconciled.
 
 Before launch, test both languages and the channel gate, then a trial, new
 purchase, renewal, rejection and approval retry. Verify text and image delivery
