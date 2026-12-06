@@ -1,0 +1,11 @@
+[Unit]
+Description=Check and recover the Google egress transport
+After=network-online.target
+
+[Service]
+Type=oneshot
+StateDirectory=keyholder-google-egress-check
+StateDirectoryMode=0700
+ExecStart=/usr/bin/python3 /usr/local/libexec/keyholder/google_egress_check.py
+UMask=0077
+TimeoutStartSec=6min

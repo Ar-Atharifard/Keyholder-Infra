@@ -126,6 +126,16 @@
 - name: Reload restored unit definitions
   ansible.builtin.systemd_service:
     daemon_reload: true
+- name: Detect restored Google egress transport
+  ansible.builtin.stat:
+    path: /etc/systemd/system/keyholder-google-egress.service
+  register: restored_google_egress
+- name: Start restored Google egress transport
+  ansible.builtin.systemd_service:
+    name: keyholder-google-egress.service
+    enabled: true
+    state: started
+  when: restored_google_egress.stat.exists
 - name: Create restored infrastructure service users
   ansible.builtin.user:
     name: '{{ item }}'
@@ -157,6 +167,23 @@
     mode: '0640'
   when: domestic_connector.stat.exists
   no_log: true
+- name: Detect restored Google hostname helper
+  ansible.builtin.stat:
+    path: /etc/systemd/system/keyholder-google-hostname.service
+  register: restored_google_hostname
+- name: Restore Google hostname helper permissions
+  ansible.builtin.file:
+    path: /etc/keyholder-foreign-exit/google-hostname.json
+    owner: root
+    group: keyholder-exit
+    mode: '0640'
+  when: restored_google_hostname.stat.exists
+- name: Start restored Google hostname helper before the shared exit
+  ansible.builtin.systemd_service:
+    name: keyholder-google-hostname.service
+    enabled: true
+    state: started
+  when: restored_google_hostname.stat.exists
 - name: Start restored reverse connector after peer review
   ansible.builtin.systemd_service:
     name: '{{ item }}'

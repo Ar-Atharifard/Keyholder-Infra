@@ -48,7 +48,7 @@ packages use native Python 3.10+. Core keeps Python 3.12+ inside its pinned cont
 | `bootstrap_ssh_host_key` | Per-host independently verified PUBLIC server key |
 | `keyholder_apt_cache_valid_time` | 3600 seconds |
 | `keyholder_bootstrap_packages` | ca-certificates, python3, python3-venv, restic, curl |
-| `keyholder_weekly_root_trim` | Off by default. Set to `true` on a foreign host in inventory to use weekly TRIM on discard-capable ext4 storage. |
+| `keyholder_weekly_root_trim` | Off by default. Set to `true` on a replacement host in inventory to use weekly TRIM on discard-capable ext4 storage. |
 | `keyholder_package_python`, `keyholder_package_python_packages` | `/usr/bin/python3`; python3 and python3-venv |
 | `keyholder_docker_channel`, `keyholder_docker_packages` | stable; Docker CE/containerd/Compose packages; apt `name=version` pins are supported |
 | `domestic_node_python` | `/usr/bin/python3`; must match captured node binary wheels |
@@ -64,6 +64,19 @@ timer for future boots and backs up `/etc/fstab` when replacing continuous
 `discard` with `nodiscard`. The mount change takes effect at the next boot.
 Bootstrap leaves the active mount and timer state alone. After boot, check
 `findmnt -no OPTIONS /` and `systemctl list-timers fstrim.timer`.
+
+On the foreign target, set `keyholder_journal_max_use: 512M` to cap the
+persistent journal. Set `keyholder_remove_duplicate_syslog: true` only after
+confirming that local consumers, including intrusion detection, can use the
+journal or dedicated log files. It removes the distribution's catch-all
+`/var/log/syslog` rule and keeps its separate auth and kernel rules.
+
+Recovery restores CPU and I/O collectors, the forward Xray and FRP memory
+limits on both hosts, and the foreign bot and backup limits from captured units.
+It also preserves captured Xray configuration and binaries and active Marzban
+Compose overlays. Keep the snapshot current and update the operations release
+pin when the monitor changes. Bootstrap configures key-only SSH on port 2222
+with X11 forwarding disabled.
 
 ## Secrets and noninteractive runs
 

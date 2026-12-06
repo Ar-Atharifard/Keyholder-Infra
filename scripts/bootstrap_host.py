@@ -60,7 +60,7 @@ def ssh_config(final: bool, old_port: int) -> None:
                 policy += (
                     "PermitRootLogin no\nPasswordAuthentication no\n"
                     "KbdInteractiveAuthentication no\nPubkeyAuthentication yes\n"
-                    "AuthenticationMethods publickey\n"
+                    "AuthenticationMethods publickey\nX11Forwarding no\n"
                 )
             text = policy + text
         path.write_text(text)
@@ -175,6 +175,7 @@ def finish() -> None:
             "passwordauthentication no",
             "kbdinteractiveauthentication no",
             "authenticationmethods publickey",
+            "x11forwarding no",
         ]:
             if value not in policy.splitlines():
                 raise ValueError("Effective SSH policy differs from requested policy")

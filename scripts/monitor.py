@@ -244,6 +244,28 @@ def system_metrics() -> dict[str, Any]:
     }
 
 
+def pressure_avg10(resource: str, scope: str) -> float | None:
+    try:
+        for line in Path(f"/proc/pressure/{resource}").read_text().splitlines():
+            if line.startswith(f"{scope} avg10="):
+                return float(line.split()[1].split("=")[1])
+    except (OSError, ValueError):
+        return None
+    return None
+
+
+def load_alert(load: float, cpu_count: int) -> str:
+    io = pressure_avg10("io", "full")
+    cpu = pressure_avg10("cpu", "some")
+    causes = []
+    if io is not None and io >= 10:
+        causes.append(f"I/O stalls ({io:.0f}% full pressure)")
+    if cpu is not None and cpu >= 20:
+        causes.append(f"CPU contention ({cpu:.0f}% runnable-task pressure)")
+    detail = "; ".join(causes) if causes else "cause unclear in the last 10 seconds"
+    return f"One-minute load is {load:.2f} across {cpu_count} CPUs — {detail}"
+
+
 def resource_alerts(config: dict[str, Any]) -> dict[str, str]:
     alerts: dict[str, str] = {}
     disk = shutil.disk_usage("/")
@@ -288,7 +310,7 @@ def resource_alerts(config: dict[str, Any]) -> dict[str, str]:
     cpu_count = os.cpu_count() or 1
     load = os.getloadavg()[0]
     if load >= float(config["load_warning_per_cpu"]) * cpu_count:
-        alerts["cpu:load"] = f"One-minute load is {load:.2f} across {cpu_count} CPUs"
+        alerts["cpu:load"] = load_alert(load, cpu_count)
     tracking = connection_tracking()
     if tracking.get("conntrack_limit", 0):
         percent = 100 * tracking["conntrack_entries"] / tracking["conntrack_limit"]
