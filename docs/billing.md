@@ -208,7 +208,7 @@ Storage configuration and local tests do not prove a full two-server recovery ti
 ## Customer Telegram service
 
 Use matching Core and Keyholder Admin releases. Back up the database and token
-encryption key, then apply Alembic revision **0008** before starting the shop.
+encryption key, then apply Alembic revision **0009** before starting the shop.
 Keep the checkout API private and use root-only environment files.
 
 | Component | Private configuration |
@@ -231,8 +231,9 @@ still be paid or reconciled.
 Before launch, test both languages and the channel gate, then a trial, new
 purchase, renewal, rejection and approval retry. Verify text and image delivery
 to the owner and confirm that the customer receives the service update.
-If rollout needs to stop, stop new checkout orders and retain the database and
-pending orders for reconciliation. Revision 0008 refuses downgrade once shop
+To pause new shop orders, clear the fixed catalog and keep the checkout
+credentials configured. Previously issued orders can still be reconciled, and
+approved orders continue delivery. Revision 0008 refuses downgrade once shop
 data exists.
 
 Receipt images in this flow are relayed through Telegram. The separate receipt
