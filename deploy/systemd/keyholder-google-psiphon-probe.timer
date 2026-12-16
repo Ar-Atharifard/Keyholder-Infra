@@ -1,0 +1,10 @@
+[Unit]
+Description=Check production Google HTTPS through Psiphon
+
+[Timer]
+OnBootSec=3min
+OnUnitInactiveSec=5min
+Unit=keyholder-google-canary@psiphon.service
+
+[Install]
+WantedBy=timers.target

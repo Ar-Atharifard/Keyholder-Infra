@@ -62,6 +62,20 @@ outside this probe's scope. Existing origin, container and API monitoring contin
 Paired backups include the observer identity, operational units, pinned packages
 and existing certificate renewal account. Keep these encrypted offsite.
 
+The foreign bundle restores Marzban's Xray configuration, including the TCP
+backhaul selection and Google routing priority delivered to the domestic node.
+For Psiphon, capture the exit and hostname-helper configs, their units, and the
+installed binaries. Recovery starts the captured primary and standby. Pair
+acceptance checks Google HTTPS through the helper and reports a failure
+without holding ordinary traffic or recovery jobs. Psiphon establishes fresh
+sessions on the replacement. Confirm an actual Gemini prompt after cutover,
+since an HTTP 204 does not verify Gemini availability.
+
+When the panel uses the optional node-scope Compose override, capture it and
+its three read-only inputs under `/opt/marzban/node-scope/`. The override must
+be restored with the pinned Marzban image. Revalidate the patch against the
+next image before upgrading. The scope follows the restored node database ID.
+
 Accept real subscription URLs, client traffic, IPv4/IPv6, account/quota behavior,
 alert delivery and a successful new offsite backup. Keep prior hosts/artifacts until
 acceptance. Rollback must preserve single-writer and single-node-identity operation;

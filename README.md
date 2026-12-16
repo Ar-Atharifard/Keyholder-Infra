@@ -56,6 +56,7 @@ for VM exercises. Use the recovery runbook for acceptance after an actual restor
 ## Documentation
 
 - [Backup and recovery](docs/disaster-recovery.md)
+- [Gemini through Psiphon](docs/psiphon-gemini.md)
 - [Replace only the foreign VPS](docs/foreign-migration.md)
 - [Operations](docs/operations.md) and [alerts](docs/alerts.md)
 - [Development](docs/development.md)

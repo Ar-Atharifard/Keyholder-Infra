@@ -1,0 +1,23 @@
+[Unit]
+Description=US Psiphon exit on loopback port %i
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=5min
+StartLimitBurst=3
+
+[Service]
+DynamicUser=yes
+StateDirectory=keyholder-google-psiphon-%i
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/keyholder-google-psiphon-%i
+ExecStart=/usr/local/libexec/keyholder/google-egress/aether --psiphon-only --bind 127.0.0.1:%i --psiphon-region US --psiphon-mode auto --psiphon-bin /usr/local/libexec/keyholder/google-egress/psiphon-tunnel-core --psiphon-dir state --startup-secs 25
+Restart=on-failure
+RestartSec=20s
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+MemoryMax=192M
+CPUWeight=25
+
+[Install]
+WantedBy=multi-user.target

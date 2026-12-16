@@ -157,6 +157,9 @@
     mode: '0640'
   when: domestic_connector.stat.exists
   no_log: true
+- name: Restore selective Google egress before the shared exit
+  ansible.builtin.import_tasks: '{{ role_path }}/tasks/google-egress.yml'
+  when: domestic_connector.stat.exists
 - name: Start restored reverse connector after peer review
   ansible.builtin.systemd_service:
     name: '{{ item }}'

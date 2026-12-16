@@ -1,0 +1,11 @@
+[Unit]
+Description=Verify and maintain a standby Google Psiphon exit
+After=keyholder-google-hostname.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/keyholder-admin/bin/python /usr/local/libexec/keyholder/psiphon_failover.py
+TimeoutStartSec=480
+UMask=0077
+Nice=10
+PrivateTmp=yes

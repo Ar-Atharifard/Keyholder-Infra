@@ -66,6 +66,27 @@
   ansible.builtin.assert:
     that: (replacement_profile_report.content | b64decode | from_json).healthy
     fail_msg: Profile checks failed; inspect /var/lib/keyholder-monitor/proxy.json before enabling jobs.
+- name: Detect the restored selective Google exit
+  ansible.builtin.stat:
+    path: /etc/systemd/system/keyholder-google-psiphon@.service
+  register: replacement_psiphon
+- name: Check optional Google egress separately from general profile health
+  when: replacement_psiphon.stat.exists
+  block:
+  - name: Verify Google HTTPS through the Psiphon helper
+    ansible.builtin.command:
+      argv: [curl, -q, --noproxy, '', --proxy, 'socks5h://127.0.0.1:29943', --silent,
+             --show-error, --connect-timeout, '4', --max-time, '8', --output, /dev/null,
+             --write-out, '%{http_code}', 'https://www.google.com/generate_204']
+    register: recovery_google_probe
+    until: recovery_google_probe.rc == 0 and recovery_google_probe.stdout == '204'
+    retries: 3
+    delay: 5
+    changed_when: false
+  rescue:
+  - name: Report degraded Google egress without holding ordinary traffic or recovery jobs
+    ansible.builtin.debug:
+      msg: 'Google egress degraded. The Psiphon helper did not return HTTP 204. General profile checks passed.'
 - name: Record accepted operational handover
   ansible.builtin.set_fact:
     recovery_activate_jobs: true

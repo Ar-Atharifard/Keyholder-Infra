@@ -1,0 +1,10 @@
+[Unit]
+Description=Verify a Gemini reply through the domestic customer profile
+
+[Timer]
+OnBootSec=5min
+OnUnitInactiveSec=5min
+Unit=keyholder-google-canary@check.service
+
+[Install]
+WantedBy=timers.target

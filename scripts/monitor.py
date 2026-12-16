@@ -93,6 +93,8 @@ def load_config(path: Path) -> dict[str, Any]:
     if not isinstance(supplied, dict):
         raise ValueError("monitor configuration must be an object")
     defaults: dict[str, Any] = {
+        "gemini_status_file": "",
+        "gemini_status_max_age_seconds": 10800,
         "state_file": "/var/lib/keyholder-monitor/state.json",
         "secrets_file": "/etc/keyholder/monitor.env",
         "marzban_db": "/var/lib/marzban/db.sqlite3",
@@ -402,6 +404,31 @@ def proxy_alerts(config: dict[str, Any], now: float) -> dict[str, str]:
         )
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return {"proxy:monitor": "Authenticated proxy check report is missing or invalid"}
+
+
+def gemini_alerts(config: dict[str, Any], now: float) -> dict[str, str]:
+    filename = config.get("gemini_status_file")
+    if not filename:
+        return {}
+    try:
+        report = json.loads(Path(filename).read_text())
+        sampled = dt.datetime.fromisoformat(report["checked_at"]).timestamp()
+        if not 0 <= now - sampled <= float(config.get("gemini_status_max_age_seconds", 10800)):
+            return {"gemini:monitor": "Gemini browser canary has not checked in"}
+        if int(report["streak"]) < 2:
+            return {}
+        kind = report["kind"]
+        if kind == "delivery":
+            return {
+                "gemini:delivery": "Gemini did not answer the browser canary: " + report["outcome"]
+            }
+        if kind == "monitor":
+            return {"gemini:monitor": "Gemini browser canary could not verify submission"}
+        if kind == "healthy":
+            return {}
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return {"gemini:monitor": "Gemini browser canary report is missing or invalid"}
 
 
 def backup_alerts(config: dict[str, Any], now: float) -> dict[str, str]:
@@ -1024,6 +1051,7 @@ def run_locked(config: dict[str, Any], notify: bool = True) -> dict[str, Any]:
     alerts.update(network_alerts(config))
     alerts.update(certificate_alerts(config.get("certificate_checks", [])))
     alerts.update(proxy_alerts(config, now.timestamp()))
+    alerts.update(gemini_alerts(config, now.timestamp()))
     alerts.update(backup_alerts(config, now.timestamp()))
     alerts.update(offsite_backup_alerts(config, now.timestamp()))
     alerts.update(storage_alerts(config, now.timestamp()))

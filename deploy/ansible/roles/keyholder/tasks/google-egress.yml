@@ -1,0 +1,62 @@
+- name: Find captured Google egress units
+  ansible.builtin.set_fact:
+    recovery_google_units: '{{ captured_units.files | map(attribute="path") | map("basename") | list }}'
+
+- name: Restore Google hostname helper permissions for the service user
+  ansible.builtin.file:
+    path: /etc/keyholder-foreign-exit/google-hostname.json
+    owner: root
+    group: keyholder-exit
+    mode: '0640'
+  when: "'keyholder-google-hostname.service' in recovery_google_units"
+
+- name: Restore the Psiphon primary and standby
+  when: "'keyholder-google-psiphon@.service' in recovery_google_units"
+  block:
+  - name: Read the captured hostname helper routing
+    ansible.builtin.slurp:
+      src: /etc/keyholder-foreign-exit/google-hostname.json
+    register: recovery_google_helper
+    no_log: true
+  - name: Identify the primary from the captured helper configuration
+    ansible.builtin.set_fact:
+      recovery_psiphon_server: >-
+        {{ (recovery_google_helper.content | b64decode | from_json).outbounds
+           | selectattr('tag', 'equalto', 'PSIPHON') | map(attribute='settings.servers')
+           | first | first }}
+    no_log: true
+  - name: Require the captured helper and a loopback Psiphon primary
+    ansible.builtin.assert:
+      that:
+      - "'keyholder-google-hostname.service' in recovery_google_units"
+      - recovery_psiphon_server.address == '127.0.0.1'
+      - recovery_psiphon_server.port | int in [29930, 29931]
+  - name: Start both Psiphon exits
+    ansible.builtin.systemd_service:
+      name: keyholder-google-psiphon@{{ item }}.service
+      enabled: true
+      state: started
+    loop: [29930, 29931]
+  - name: Start the selected Psiphon instance with the helper after reboot
+    ansible.builtin.replace:
+      path: /etc/systemd/system/keyholder-google-hostname.service
+      regexp: '^(Wants|After)=keyholder-google-(?:egress|psiphon@(?:29930|29931))\.service$'
+      replace: '\1=keyholder-google-psiphon@{{ recovery_psiphon_server.port }}.service'
+
+- name: Restore legacy Google transport when captured without the Psiphon instances
+  ansible.builtin.systemd_service:
+    name: '{{ item }}'
+    enabled: true
+    state: started
+  loop: [keyholder-google-egress.service, keyholder-google-warp.service]
+  when:
+  - "'keyholder-google-psiphon@.service' not in recovery_google_units"
+  - "'keyholder-google-warp.service' in recovery_google_units"
+
+- name: Start the captured Google hostname helper
+  ansible.builtin.systemd_service:
+    name: keyholder-google-hostname.service
+    daemon_reload: true
+    enabled: true
+    state: started
+  when: "'keyholder-google-hostname.service' in recovery_google_units"

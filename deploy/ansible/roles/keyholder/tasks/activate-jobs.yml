@@ -19,6 +19,51 @@
     executable: /usr/bin/python3
   changed_when: false
   when: recovery_activate_jobs | default(false) | bool
+- name: Detect the restored Google exit before enabling its canaries
+  ansible.builtin.stat:
+    path: /etc/systemd/system/keyholder-google-psiphon@.service
+  register: recovery_google_exit
+- name: Restore scheduled Google and Gemini checks
+  when:
+  - recovery_activate_jobs | default(false) | bool
+  - recovery_google_exit.stat.exists
+  block:
+  - name: Install Google canary and failover scripts
+    ansible.builtin.copy:
+      src: '{{ playbook_dir }}/../../../scripts/{{ item }}'
+      dest: /usr/local/libexec/keyholder/{{ item }}
+      owner: root
+      group: root
+      mode: '0644'
+    loop: [gemini_monitor.py, psiphon_failover.py]
+  - name: Install the Google canary units
+    ansible.builtin.copy:
+      src: '{{ playbook_dir }}/../../systemd/{{ item }}'
+      dest: /etc/systemd/system/{{ item }}
+      owner: root
+      group: root
+      mode: '0644'
+    loop:
+    - keyholder-google-canary@.service
+    - keyholder-google-psiphon-probe.timer
+    - keyholder-google-gemini-probe.timer
+    - keyholder-psiphon-failover.service
+    - keyholder-psiphon-failover.timer
+  - name: Start scheduled Google checks
+    ansible.builtin.systemd_service:
+      name: '{{ item }}'
+      daemon_reload: true
+      enabled: true
+      state: started
+    loop:
+    - keyholder-google-psiphon-probe.timer
+    - keyholder-google-gemini-probe.timer
+    - keyholder-psiphon-failover.timer
+  - name: Register Google checks with the alert and encrypted recovery jobs
+    ansible.builtin.command:
+      argv: [/opt/keyholder-admin/bin/python, /usr/local/libexec/keyholder/gemini_monitor.py, configure]
+    register: recovery_google_canary_config
+    changed_when: "'changed' in recovery_google_canary_config.stdout"
 - name: Enable restored proxy probes on the selected production host
   ansible.builtin.systemd_service:
     name: keyholder-proxy-probe.timer

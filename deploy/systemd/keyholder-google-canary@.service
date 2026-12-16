@@ -1,0 +1,17 @@
+[Unit]
+Description=Keyholder Google canary (%i)
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/keyholder-admin/bin/python /usr/local/libexec/keyholder/gemini_monitor.py %i
+TimeoutStartSec=240s
+UMask=0077
+Nice=10
+CPUQuota=40%
+MemoryMax=160M
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/keyholder-monitor
+NoNewPrivileges=yes

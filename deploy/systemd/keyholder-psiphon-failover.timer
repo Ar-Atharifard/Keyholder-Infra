@@ -1,0 +1,9 @@
+[Unit]
+Description=Check the Google Psiphon standby and promote it if needed
+
+[Timer]
+OnBootSec=8min
+OnUnitInactiveSec=5min
+
+[Install]
+WantedBy=timers.target
