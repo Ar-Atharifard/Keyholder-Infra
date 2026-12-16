@@ -1,0 +1,21 @@
+services:
+  marzban:
+    volumes:
+    - type: bind
+      source: /opt/marzban/node-scope/operations.py
+      target: /code/app/xray/operations.py
+      read_only: true
+      bind:
+        create_host_path: false
+    - type: bind
+      source: /opt/marzban/node-scope/node_scope.py
+      target: /code/app/xray/node_scope.py
+      read_only: true
+      bind:
+        create_host_path: false
+    - type: bind
+      source: /opt/marzban/node-scope/policy.json
+      target: /var/lib/marzban/node-scopes.json
+      read_only: true
+      bind:
+        create_host_path: false
