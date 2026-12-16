@@ -15,7 +15,9 @@ jobs:
       - run: python -m pip install -r deploy/ansible/requirements.txt
       - name: Check recovery playbooks
         run: |
-          sh -n deploy/ansible/run deploy/setup deploy/rehearse deploy/restore-foreign deploy/restore-domestic
+          for script in deploy/ansible/run deploy/setup deploy/rehearse deploy/restore-foreign deploy/restore-domestic; do
+            sh -n "$script"
+          done
           for playbook in deploy/ansible/playbooks/*.yml; do
             ansible-playbook -i deploy/ansible/config/inventory.example.yml "$playbook" \
               -e "deployment_config=$PWD/deploy/ansible/config/settings.example.yml" \
