@@ -1,0 +1,37 @@
+[Unit]
+Description=German upstream for Google WARP
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+IPAddressDeny=any
+IPAddressAllow=localhost 162.159.198.2/32
+Type=exec
+DynamicUser=yes
+RuntimeDirectory=keyholder-google-warp-carrier
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=restart
+WorkingDirectory=/run/keyholder-google-warp-carrier
+LoadCredential=masque.toml:/etc/keyholder/google-egress/masque.toml
+LoadCredential=masque-secondary.toml:/etc/keyholder/google-egress/masque-secondary.toml
+ExecStartPre=/usr/bin/cp -n ${CREDENTIALS_DIRECTORY}/masque.toml ${RUNTIME_DIRECTORY}/masque.toml
+ExecStartPre=/usr/bin/cp -n ${CREDENTIALS_DIRECTORY}/masque-secondary.toml ${RUNTIME_DIRECTORY}/masque-secondary.toml
+ExecStart=/usr/local/libexec/keyholder/google-egress/aether --masque-config masque.toml --protocol mim --h2 -4 --tls-verify --masque-sni consumer-masque.cloudflareclient.com --noize off --mim-outer 162.159.198.2:443 --mim-inner 162.159.198.10:443 --startup-secs 25 --bind 127.0.0.1:29971 --psiphon --psiphon-region DE --psiphon-mode auto --psiphon-bin /usr/local/libexec/keyholder/google-egress/psiphon-tunnel-core --psiphon-bind 127.0.0.1:29972 --psiphon-dir state
+Environment=AETHER_PSIPHON_READY_SECS=60
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+CPUWeight=25
+IOWeight=25
+MemoryHigh=128M
+MemoryMax=256M
+TimeoutStopSec=12
+LogRateLimitIntervalSec=1min
+LogRateLimitBurst=30
+
+[Install]
+WantedBy=multi-user.target

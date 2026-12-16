@@ -1,0 +1,33 @@
+[Unit]
+Description=Google WARP MASQUE HTTP/2
+After=keyholder-google-warp-carrier.service
+Requires=keyholder-google-warp-carrier.service
+StartLimitIntervalSec=5min
+StartLimitBurst=4
+
+[Service]
+Type=exec
+DynamicUser=yes
+RuntimeDirectory=keyholder-google-warp
+RuntimeDirectoryMode=0700
+WorkingDirectory=/run/keyholder-google-warp
+LoadCredential=masque.toml:/etc/keyholder/google-warp/masque.toml
+ExecStartPre=/usr/bin/cp ${CREDENTIALS_DIRECTORY}/masque.toml ${RUNTIME_DIRECTORY}/masque.toml
+ExecStart=/usr/local/libexec/keyholder/google-egress/aether --masque --peer 162.159.198.2:443 --h2-peer 162.159.198.2:443 --upstream socks5://127.0.0.1:29972 --h2 --masque-config masque.toml --tls-verify --masque-sni consumer-masque.cloudflareclient.com --noize off -4 --startup-secs 20 --bind 127.0.0.1:29970
+Restart=on-failure
+RestartSec=10
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+IPAddressDeny=any
+IPAddressAllow=localhost
+CPUWeight=25
+MemoryHigh=128M
+MemoryMax=256M
+
+[Install]
+WantedBy=multi-user.target
