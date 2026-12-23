@@ -214,7 +214,7 @@ Keep the checkout API private and use root-only environment files.
 | Component | Private configuration |
 | --- | --- |
 | Core | Set the checkout key, bot username, receiving account alias, card and holder. Set `KEYHOLDER_CHECKOUT_SHOP_PLANS='{"10":80000}'` to offer 10 GB at 80,000 toman. Add approved prices for other plans. |
-| Customer bot | Use [customer-bot.env.example](../deploy/customer-bot.env.example) with the matching checkout key and a dedicated Telegram token. Set the channel and support usernames, including `@`. Make the customer bot an admin of the channel so membership checks work. |
+| Customer bot | Use [customer-bot.env.example](../deploy/customer-bot.env.example) with the matching checkout key and a dedicated Telegram token. Set the support `@username` and the channel `@username` or numeric Bot API ID. For a private channel, set `KEYHOLDER_CUSTOMER_SHOP_CHANNEL_INVITE_URL` to its Telegram invite link. Make the bot a channel admin so membership checks work. |
 | Management bot | Set `KEYHOLDER_MANAGEMENT_CHECKOUT=true`. Copy the customer bot token into its protected environment if you accept image receipts. |
 
 Install [keyholder-customer-bot.service](../deploy/systemd/keyholder-customer-bot.service)
