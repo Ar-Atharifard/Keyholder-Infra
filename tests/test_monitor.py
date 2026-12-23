@@ -198,6 +198,12 @@ def test_management_bot_configuration_is_private_and_starts_service(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     destination = tmp_path / "management.env"
+    destination.write_text(
+        "KEYHOLDER_MANAGEMENT_BOT_TOKEN=old\n"
+        "KEYHOLDER_MANAGEMENT_ADMIN_ID=111111\n"
+        "KEYHOLDER_MANAGEMENT_CHECKOUT=true\n"
+        "KEYHOLDER_CUSTOMER_BOT_TOKEN=synthetic\n"
+    )
     calls: list[list[str]] = []
 
     def run(command: list[str], **kwargs: object) -> object:
@@ -216,6 +222,12 @@ def test_management_bot_configuration_is_private_and_starts_service(
         {"bot_token": "123456789:" + "b" * 40, "chat_id": ""},
     )
     assert result == {"configured": True, "administrator_id": "123456789"}
+    assert host.read_env(destination) == {
+        "KEYHOLDER_MANAGEMENT_BOT_TOKEN": "123456789:" + "b" * 40,
+        "KEYHOLDER_MANAGEMENT_ADMIN_ID": "123456789",
+        "KEYHOLDER_MANAGEMENT_CHECKOUT": "true",
+        "KEYHOLDER_CUSTOMER_BOT_TOKEN": "synthetic",
+    }
     assert destination.stat().st_mode & 0o777 == 0o600
     assert calls == [["systemctl", "enable", "--now", "keyholder-management-bot.service"]]
 

@@ -176,9 +176,11 @@ def configure_management_bot(config: dict[str, Any], args: dict[str, Any]) -> di
         )
     if not re.fullmatch(r"[0-9]{5,20}", chat_id):
         raise ValueError("Management bot requires one private Telegram account")
+    destination = Path(config["management_bot_env"])
     write_env(
-        Path(config["management_bot_env"]),
+        destination,
         {
+            **read_env(destination),
             "KEYHOLDER_MANAGEMENT_BOT_TOKEN": token,
             "KEYHOLDER_MANAGEMENT_ADMIN_ID": chat_id,
         },

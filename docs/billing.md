@@ -213,9 +213,9 @@ Keep the checkout API private and use root-only environment files.
 
 | Component | Private configuration |
 | --- | --- |
-| Core | Set the checkout key, bot username, receiving account alias, card and holder. Set `KEYHOLDER_CHECKOUT_SHOP_PLANS='{"10":80000}'` to offer 10 GB at 80,000 toman. Add approved prices for other plans. |
-| Customer bot | Use [customer-bot.env.example](../deploy/customer-bot.env.example) with the matching checkout key and a dedicated Telegram token. Set the support `@username` and the channel `@username` or numeric Bot API ID. For a private channel, set `KEYHOLDER_CUSTOMER_SHOP_CHANNEL_INVITE_URL` to its Telegram invite link. Make the bot a channel admin so membership checks work. |
-| Management bot | Set `KEYHOLDER_MANAGEMENT_CHECKOUT=true`. Copy the customer bot token into its protected environment if you accept image receipts. |
+| Core | Set the checkout key, bot username, receiving account alias, card and holder. Set `KEYHOLDER_CHECKOUT_SHOP_PLANS='{"10":10000}'` to offer 10 GB at 10,000 toman. See [shop pricing](https://github.com/Ar-Atharifard/Marzban-Keyholder/blob/master/docs/billing.md#shop-pricing) for discounts, trial size and deadlines. |
+| Customer bot | Use [customer-bot.env.example](../deploy/customer-bot.env.example) with the matching checkout key and a dedicated Telegram token. Optionally set `KEYHOLDER_CUSTOMER_SHOP_NAME` for the welcome screen. Set the support `@username` and the channel `@username` or numeric Bot API ID. For a private channel, set `KEYHOLDER_CUSTOMER_SHOP_CHANNEL_INVITE_URL` to its Telegram invite link. Make the bot a channel admin so membership checks work. |
+| Management bot | In [management-bot.env](../deploy/management-bot.env.example), set `KEYHOLDER_MANAGEMENT_CHECKOUT=true` and add `KEYHOLDER_CUSTOMER_BOT_TOKEN` to retrieve image receipts. Keep the file root-only (0600). |
 
 Install [keyholder-customer-bot.service](../deploy/systemd/keyholder-customer-bot.service)
 and stop any previous poller for the same token before starting it. Include the
