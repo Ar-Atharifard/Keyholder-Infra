@@ -1,3 +1,5 @@
+import datetime as dt
+import json
 import time
 from pathlib import Path
 from typing import Any
@@ -176,3 +178,61 @@ def test_disabled_rule_keeps_health_and_active_incidents_visible(
     assert not result["healthy"]
     assert result["incidents"]["http:public"]["notification_state"] == "rule_disabled"
     assert result["alerts"] == active
+
+
+def test_telegram_waits_for_pressure_and_keeps_probes_in_status(tmp_path, monkeypatch):
+    config_file = tmp_path / "monitor.json"
+    config_file.write_text(
+        json.dumps(
+            {
+                "state_file": str(tmp_path / "state.json"),
+                "secrets_file": str(tmp_path / "no-secrets"),
+            }
+        )
+    )
+    config_file.chmod(0o600)
+    config = monitor.load_config(config_file)
+    clock = [1_800_000_000]
+    monkeypatch.setattr(monitor, "utc_now", lambda: dt.datetime.fromtimestamp(clock[0], dt.UTC))
+    monkeypatch.setattr(monitor, "backup_alerts", lambda *_: {})
+    monkeypatch.setattr(monitor, "user_alerts", lambda *_: ({}, {}))
+    monkeypatch.setattr(monitor, "gemini_alerts", lambda *_: {"gemini:monitor": "inconclusive"})
+    pressure = {"cpu:load": "High load"}
+    monkeypatch.setattr(monitor, "resource_alerts", lambda *_: pressure)
+    messages = []
+    monkeypatch.setattr(monitor, "telegram", lambda _, text: messages.append(text) or True)
+    monitor.save_state(
+        tmp_path / "state.json", {"notified_alerts": {"gemini:monitor": "inconclusive"}}
+    )
+
+    for _ in range(2):
+        result = monitor.run(config)
+        assert result["incidents"]["cpu:load"]["notification_state"] == "pending_confirmation"
+        assert result["incidents"]["gemini:monitor"]["notification_state"] == "status_only"
+        clock[0] += 120
+    assert messages == []
+    result = monitor.run(config)
+    assert result["new_alerts"] == ["cpu:load"]
+    assert "Next step: Run top and vmstat" in messages[0]
+
+    pressure.clear()
+    result = monitor.run(config)
+    assert result["recovered_alerts"] == ["cpu:load"]
+    assert all("gemini" not in text for text in messages)
+
+    for key in ("gemini:delivery", "proxy:delivery"):
+        assert monitor.telegram_delay(key) == 0
+    assert monitor.telegram_delay("remote:gate:service") == 120
+    assert monitor.telegram_delay("remote:gate:backhaul") == 120
+    assert monitor.telegram_delay("remote:gate:unavailable") is None
+
+
+def test_inconclusive_gemini_report_does_not_send_recovery(policy, monkeypatch):
+    state = Path(policy["state_file"])
+    monitor.save_state(state, {"notified_alerts": {"gemini:delivery": "region error"}})
+    monkeypatch.setattr(monitor, "gemini_alerts", lambda *_: {"gemini:monitor": "inconclusive"})
+    result = monitor.run(policy, notify=False)
+    assert result["recovered_alerts"] == []
+    assert "gemini:delivery" in result["notified_alerts"]
+    monkeypatch.setattr(monitor, "gemini_alerts", lambda *_: {})
+    assert monitor.run(policy, notify=False)["recovered_alerts"] == ["gemini:delivery"]

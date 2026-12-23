@@ -29,9 +29,9 @@ def test_gemini_alerts_distinguish_app_failure_probe_failure_and_recovery(tmp_pa
     settings.touch(mode=0o600)
     settings.write_text(json.dumps({"gemini_status_file": str(state)}))
     config = load_config(settings)
-    record("region error", state)
-    assert not gemini_alerts(config, time.time())
-    record("reply timed out", state)
+    record("region error", state, samples=2)
+    assert set(gemini_alerts(config, time.time())) == {"gemini:monitor"}
+    record("reply timed out", state, samples=2)
     assert "gemini:delivery" in gemini_alerts(config, time.time())
     record("submission unconfirmed", state)
     record("probe unavailable", state)

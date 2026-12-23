@@ -4,33 +4,32 @@ Checks run every two minutes. Notifications never change customer access.
 `keyholder monitor status` or bot `/monitor` shows incidents; `/metrics` shows
 resources. [Installation and bots](operations.md).
 
-## Delivery contract
+## What reaches Telegram
 
-- Incidents have an exact key, occurrence ID, severity, rule, timestamps and repair
-  guidance. Deduplication uses key/occurrence/threshold; 81% → 84% does not resend,
-  crossing 95% can. Recovery closes the occurrence; recurrence starts a new one.
-- Each run batches new/escalated/recovered incidents. Messages split only at Telegram
-  limits. Failed delivery retries later; partial delivery may repeat some parts.
-- Unchanged warnings do not repeat. Exhaustion/expiry combine into one account
-  incident, reminded at most daily for 72 hours from first observation, then silenced
-  until recovery. Infrastructure alerts remain independent.
-- Quota thresholds: 80%/95%; expiry: 7/3/1 days. Traffic needs 1 GiB growth,
-  20 GiB/hour and 3× the available seven-day hourly baseline. This is an investigation
-  signal, not proof of abuse. Thresholds/resource limits are private configuration.
-- Failed service/inventory/DB probes, overdue configured offsite backups and critical
-  disk/inode pressure are critical; other conditions are warnings. No automatic repair.
+| Alert | When it sends | First check |
+|---|---|---|
+| Quota or expiry | 80% and 95% used, or 7, 3 and 1 days left by default | Check `/usage USER` and confirm any renewal |
+| Account exhausted, expired or inactive | On confirmed Marzban account state | Check quota, expiry and status in Marzban |
+| Unusual traffic | Persists for 2 minutes after exceeding the configured usage thresholds | Check `/usage USER` for the busiest node |
+| CPU, RAM, swap, disk, inode or connection tracking pressure | The same incident persists for 4 minutes | Follow the command in the alert on the affected host |
+| Critical local disk, inode or connection tracking | Immediately at the critical threshold | Check available capacity and the likely source |
+| Gemini prompt delivery | Two consecutive scheduled checks fail, each with a retry. Checks run about 5 minutes apart | Try a prompt on the domestic profile and inspect the active exit's canary log |
+| Customer profile delivery | The same profile fails two consecutive authenticated traffic runs, about 2 minutes apart | Test a named profile from an affected ISP and inspect its backhaul |
+| Domestic entry or all foreign backhauls down | The same observed failure persists across monitor runs for at least 2 minutes | Check the entry guard, node and backhaul |
 
-Quota notices show used, total and remaining traffic with explicit binary units
-(KiB/MiB/GiB); remaining traffic never goes below zero. Expiry notices include
-days/hours/minutes and an exact UTC date. Recovery messages label the previous
-condition, and active notifications include a next step and the incident key.
-All Telegram command results, including updates, confirmed changes, configuration
-lists, billing and receipts, use labeled text with units and UTC timestamps. The
-CLI uses the same presentation by default; `--json` retains machine-readable values.
-Usage fetches the account plan separately from per-node traffic; a missing quota
-is unavailable, never inferred to be unlimited. Explicit Marzban null quota/expiry
-values are normalized to the panel's zero/no-limit convention by the worker.
-Node counters never get a fabricated remaining quota.
+Traffic defaults require 1 GiB growth, 20 GiB/hour and 3× the seven-day
+hourly baseline when available. Thresholds come from the private monitor config.
+
+Inconclusive or overdue probes, Psiphon standby health, and missing telemetry
+stay visible in `/monitor` without Telegram notifications. A missing or
+inconclusive report also holds back a recovery notice for an existing delivery
+incident. Checks, metrics, heartbeat behavior and automatic repairs continue
+as configured.
+
+Telegram sends one notice per incident or threshold escalation and one recovery
+for delivered incidents. Exhaustion and expiry combine into one account notice
+with at most daily reminders for 72 hours. Alerts include an incident key and
+a short action. Delivery failures retry on the next run.
 
 ## Control notifications
 
@@ -60,10 +59,9 @@ download the internal `kh_monitor` account's current Marzban profiles and test r
 HTTPS through each one every two minutes. Keep this account private, active and
 enabled for the intended inbounds; it needs no Keyholder customer record. Production
 uses a 2 GiB monthly allowance with no expiry. Probe traffic counts against it.
-Set `proxy_status_file` to `/var/lib/keyholder-monitor/proxy.json` to enable alerts.
-Two failed runs produce one critical `service.proxy` incident listing affected
-profiles. Unchanged failures do not repeat; recovery sends one notice. A missing
-or overdue report also alerts. These checks cover server/Cloudflare delivery from
+Set `proxy_status_file` to `/var/lib/keyholder-monitor/proxy.json` to include profile delivery alerts.
+Two failed runs produce a critical `service.proxy` incident listing affected
+profiles. A missing or overdue report also appears in status. These checks cover server/Cloudflare delivery from
 the VPS, not reachability from every customer's ISP. No browsing history is stored.
 Domestic deployments can add `--domestic-prefix 'IR | '` to the probe service.
 Matching profiles also test filtered foreign destinations and Iranian destinations;

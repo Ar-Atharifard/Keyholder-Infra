@@ -246,6 +246,28 @@ def system_metrics() -> dict[str, Any]:
     }
 
 
+def pressure_avg10(resource: str, scope: str) -> float | None:
+    try:
+        for line in Path(f"/proc/pressure/{resource}").read_text().splitlines():
+            if line.startswith(f"{scope} avg10="):
+                return float(line.split()[1].split("=")[1])
+    except (OSError, ValueError):
+        return None
+    return None
+
+
+def load_alert(load: float, cpu_count: int) -> str:
+    io = pressure_avg10("io", "full")
+    cpu = pressure_avg10("cpu", "some")
+    causes = []
+    if io is not None and io >= 10:
+        causes.append(f"I/O stalls ({io:.0f}% full pressure)")
+    if cpu is not None and cpu >= 20:
+        causes.append(f"CPU contention ({cpu:.0f}% runnable-task pressure)")
+    detail = "; ".join(causes) if causes else "cause unclear in the last 10 seconds"
+    return f"One-minute load is {load:.2f} across {cpu_count} CPUs — {detail}"
+
+
 def resource_alerts(config: dict[str, Any]) -> dict[str, str]:
     alerts: dict[str, str] = {}
     disk = shutil.disk_usage("/")
@@ -290,7 +312,7 @@ def resource_alerts(config: dict[str, Any]) -> dict[str, str]:
     cpu_count = os.cpu_count() or 1
     load = os.getloadavg()[0]
     if load >= float(config["load_warning_per_cpu"]) * cpu_count:
-        alerts["cpu:load"] = f"One-minute load is {load:.2f} across {cpu_count} CPUs"
+        alerts["cpu:load"] = load_alert(load, cpu_count)
     tracking = connection_tracking()
     if tracking.get("conntrack_limit", 0):
         percent = 100 * tracking["conntrack_entries"] / tracking["conntrack_limit"]
@@ -386,11 +408,7 @@ def proxy_alerts(config: dict[str, Any], now: float) -> dict[str, str]:
         if not 0 <= now - sampled <= float(config.get("proxy_status_max_age_seconds", 420)):
             return {"proxy:monitor": "Authenticated proxy checks are overdue"}
         if report.get("error"):
-            return (
-                {"proxy:monitor": "Probe failed; inspect service and monitoring account"}
-                if int(report.get("failures", 0)) >= 2
-                else {}
-            )
+            return {"proxy:monitor": "Probe failed; inspect service and monitoring account"}
         failed = [
             name
             for name, item in report["profiles"].items()
@@ -415,10 +433,11 @@ def gemini_alerts(config: dict[str, Any], now: float) -> dict[str, str]:
         sampled = dt.datetime.fromisoformat(report["checked_at"]).timestamp()
         if not 0 <= now - sampled <= float(config.get("gemini_status_max_age_seconds", 10800)):
             return {"gemini:monitor": "Gemini browser canary has not checked in"}
-        if int(report["streak"]) < 2:
-            return {}
         kind = report["kind"]
         if kind == "delivery":
+            # Each failed scheduled check adds two samples after its immediate retry.
+            if int(report["streak"]) < 4:
+                return {"gemini:monitor": "Waiting for a second scheduled Gemini check"}
             return {
                 "gemini:delivery": "Gemini did not answer the browser canary: " + report["outcome"]
             }
@@ -832,7 +851,7 @@ def summarize(prefix: str, alerts: dict[str, str]) -> str:
         lines.append(
             f"{severity_for_key(key).title()}: {message}"
             if not recovered
-            else f"Resolved. Previous alert: {message}"
+            else f"Cleared: {message}"
         )
         lines.append(f"Incident key: {key}")
         if not recovered:
@@ -882,23 +901,24 @@ def terminal_notifications(
 
 
 RULES = {
-    "user.quota": "Quota thresholds: 80% and 95%; increase allowance or review usage.",
-    "user.expiry": "Expiry thresholds: 7, 3 and 1 days; renew the upstream account.",
-    "user.account": "Exhausted quota/expired account; renew quota/time in Marzban.",
-    "user.status": "Inactive upstream account; inspect the panel status.",
-    "user.traffic": "High traffic versus baseline; investigate usage before taking action.",
-    "host.disk": "Disk space pressure; remove verified stale artifacts or expand storage.",
-    "host.inode": "Filesystem file slots are running low; inspect excessive small files.",
-    "host.memory": "Low available RAM; inspect resident processes and memory limits.",
-    "host.swap": "High swap use; inspect memory pressure and paging.",
-    "host.cpu": "High CPU load; inspect processes and host contention.",
-    "host.conntrack": "Connection tracking pressure; inspect entry count, limit and kernel drops.",
+    "user.quota": "Check /usage USER and confirm a top-up before changing quota.",
+    "user.expiry": "Confirm renewal and extend the expiry in Marzban.",
+    "user.account": "Check /usage USER, then renew the exhausted quota or expired time in Marzban.",
+    "user.status": "Check the account in Marzban for an intentional disable.",
+    "user.traffic": "Check /usage USER for the busiest node and ask about sustained high usage.",
+    "host.disk": "Run df -h / and locate growing logs or backups before freeing space.",
+    "host.inode": "Run df -i / and find directories with many small files.",
+    "host.memory": "Run free -m and top -o %MEM to find the biggest consumers.",
+    "host.swap": "Run vmstat 1 5 and check si/so for ongoing paging.",
+    "host.cpu": "Run top and vmstat 1 5 to check busy processes, I/O wait and steal.",
+    "host.conntrack": "Compare nf_conntrack_count with nf_conntrack_max and check kernel drops.",
     "service.container": "Container stopped/unhealthy; inspect its health and logs.",
     "service.systemd": "Required unit inactive; inspect its status and journal.",
     "service.http": "HTTP probe failed; inspect origin, TLS, gateway and upstream.",
     "service.tcp": "TCP listener unavailable; inspect the owning service.",
-    "service.proxy": "Proxy traffic failed twice; inspect container DNS, Xray and gateway.",
-    "service.remote": "Domestic host/entry unavailable; inspect its SSH, guard and node services.",
+    "service.proxy": "Test a named profile from an affected ISP, then check its backhaul logs.",
+    "service.remote": "Check the entry guard and node, then inspect the reported backhaul or unit.",
+    "gemini.delivery": "Try a domestic profile prompt and check the active exit's canary log.",
     "service.tls": "Certificate needs attention; run tls status and inspect renewal service.",
     "backup.age": "Recovery snapshot overdue; run system backup and verify integrity.",
     "backup.offsite": "Offsite backup overdue; inspect recovery service, storage and credentials.",
@@ -915,6 +935,9 @@ def rule_for_key(key: str) -> str:
     if key.startswith("tls:"):
         return "service.tls"
     if key.startswith("remote:"):
+        resource = key.rsplit(":", 1)[-1]
+        if resource in {"cpu", "disk", "memory"}:
+            return "host." + resource
         return "service.remote"
     if key.startswith("proxy:"):
         return "service.proxy"
@@ -926,6 +949,21 @@ def rule_for_key(key: str) -> str:
     if parts[0] in {"container", "systemd", "http", "tcp"}:
         return "service." + parts[0]
     return ".".join(parts[:2])
+
+
+def telegram_delay(key: str) -> int | None:
+    rule = rule_for_key(key)
+    if key in {"gemini:delivery", "proxy:delivery"}:
+        return 0
+    if key.startswith("remote:") and key.endswith((":service", ":backhaul")):
+        return 120
+    if rule == "user.traffic":
+        return 120
+    if rule.startswith("user.") or key in {"disk:critical", "inode:critical", "conntrack:critical"}:
+        return 0
+    if rule.startswith("host."):
+        return 240
+    return None
 
 
 def severity_for_key(key: str) -> str:
@@ -1088,7 +1126,20 @@ def run_locked(config: dict[str, Any], notify: bool = True) -> dict[str, Any]:
     for key in silenced:
         if key in incidents and incidents[key]["notification_state"] == "active":
             incidents[key]["notification_state"] = "automatic_silence"
-    notified_alerts = previous.get("notified_alerts", {})
+    for key, incident in incidents.items():
+        if incident["notification_state"] == "active":
+            delay = telegram_delay(key)
+            if delay is None:
+                incident["notification_state"] = "status_only"
+                silenced.add(key)
+            elif now.timestamp() - incident["first_seen"] < delay:
+                incident["notification_state"] = "pending_confirmation"
+                silenced.add(key)
+    notified_alerts = {
+        key: value
+        for key, value in previous.get("notified_alerts", {}).items()
+        if telegram_delay(key) is not None
+    }
     notification_ids = dict(previous.get("notified_incidents", {}))
     for key in notified_alerts.keys() & incidents.keys():
         notification_ids.setdefault(key, incidents[key]["id"])
@@ -1104,7 +1155,16 @@ def run_locked(config: dict[str, Any], notify: bool = True) -> dict[str, Any]:
             != notification_signature(key, str(notified_alerts[key]))
         )
     }
-    recovered_all = {key: value for key, value in notified_alerts.items() if key not in alerts}
+    recovered_all = {
+        key: value
+        for key, value in notified_alerts.items()
+        if key not in alerts
+        and not (
+            key in {"gemini:delivery", "proxy:delivery"}
+            and key.replace(":delivery", ":monitor") in alerts
+        )
+        and not (key.startswith("remote:") and key.rsplit(":", 1)[0] + ":unavailable" in alerts)
+    }
     muted_recoveries = {
         key
         for key in recovered_all
