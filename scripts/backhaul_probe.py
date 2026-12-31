@@ -55,17 +55,19 @@ def healthy(port: int, account: dict[str, str]) -> bool:
                     "--max-filesize",
                     str(OPTIONS["max_response_bytes"]),
                     "--silent",
+                    "--write-out",
+                    "%{http_code}",
                     "--output",
                     "/dev/null",
                     url,
                 ],
                 input=credentials,
                 text=True,
-                stdout=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL,
                 timeout=OPTIONS["process_timeout_seconds"],
             )
-            if result.returncode == 0:
+            if result.returncode == 0 and result.stdout.startswith("2"):
                 return True
         except subprocess.TimeoutExpired:
             pass

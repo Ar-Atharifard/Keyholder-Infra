@@ -39,13 +39,12 @@ def advance(
     paths: dict[str, str], state: dict[str, Any], now: float, permitted: bool
 ) -> tuple[dict[str, Any], bool]:
     policy = guard_settings()
-    failures = (
-        0 if paths.get(policy["target_path"], "").startswith("UP") else state.get("failures", 0) + 1
-    )
+    failed = paths.get(policy["target_path"]) == "DOWN"
+    failures = state.get("failures", 0) + 1 if failed and permitted else 0
     restart = (
         permitted
         and failures >= policy["failure_threshold"]
-        and any(paths.get(name, "").startswith("UP") for name in policy["alternate_paths"])
+        and any(paths.get(name) == "UP" for name in policy["alternate_paths"])
         and now - state.get("last_restart", 0) >= policy["cooldown_seconds"]
     )
     return {

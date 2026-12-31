@@ -1,3 +1,4 @@
+import subprocess
 from copy import deepcopy
 from unittest.mock import patch
 
@@ -60,11 +61,18 @@ def test_forward_profile_keeps_domestic_and_private_rules_before_foreign_ip_catc
 def test_probe_uses_certificate_verification_and_keeps_secrets_off_argv() -> None:
     with patch("scripts.backhaul_probe.subprocess.run") as run:
         run.return_value.returncode = 0
+        run.return_value.stdout = "204"
         assert healthy(19987, {"user": "infra", "pass": "private-password"})
         args = run.call_args.args[0]
         assert "private-password" not in str(args)
         assert "--insecure" not in args
         assert run.call_args.kwargs["input"] == 'proxy-user = "infra:private-password"\n'
+
+
+def test_http_errors_and_redirects_do_not_prove_connectivity() -> None:
+    with patch("scripts.backhaul_probe.subprocess.run") as run:
+        run.side_effect = [subprocess.CompletedProcess([], 0, code) for code in ("403", "302")]
+        assert not healthy(19987, {"user": "a", "pass": "b"})
 
 
 def test_probe_falls_back_and_rejects_unknown_port() -> None:

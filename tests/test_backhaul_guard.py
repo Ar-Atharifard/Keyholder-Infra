@@ -1,6 +1,16 @@
 from scripts.backhaul_guard import advance
 
 
+def test_uncertain_stats_cannot_trigger_recovery() -> None:
+    for paths in (
+        {"frp": "UP"},
+        {"rathole": "MAINT", "frp": "UP"},
+        {"rathole": "DOWN", "frp": "UP 1/2"},
+    ):
+        _, restart = advance(paths, {"failures": 2}, 2000, True)
+        assert not restart
+
+
 def test_healthy_listener_resets_failure_count() -> None:
     state, restart = advance({"rathole": "UP", "frp": "UP"}, {"failures": 2}, 2000, True)
     assert state["failures"] == 0 and not restart
