@@ -404,3 +404,19 @@ def test_capture_refuses_a_file_modified_during_copy(
     with pytest.raises(ValueError, match="Source changed"):
         recovery.capture(config, tmp_path / "bundle")
     assert not (tmp_path / "bundle").exists()
+
+
+def test_partial_rollout_keeps_only_compatible_overrides(tmp_path: Path) -> None:
+    base = ["/base.yml"]
+    full = [*base, "/api.json"]
+    override = tmp_path / "rootfs/api.json"
+    override.parent.mkdir()
+    override.write_text('{"services":{"api":{"image":"test"}}}')
+    members = [("api", full), ("db", base)]
+    assert recovery.project_files(tmp_path, members) == full
+    assert recovery.project_files(tmp_path, members[::-1]) == full
+    with pytest.raises(ValueError):
+        recovery.project_files(tmp_path, [("api", full), ("db", ["/other.yml"])])
+    override.write_text('{"services":{"db":{"image":"test"}}}')
+    with pytest.raises(ValueError):
+        recovery.project_files(tmp_path, members)

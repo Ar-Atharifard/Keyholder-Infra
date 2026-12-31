@@ -251,6 +251,25 @@ def discover(config: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
+def project_files(root: Path, members: list[tuple[str, list[str]]]) -> list[str]:
+    files = max((paths for _, paths in members), key=len)
+    for service, paths in members:
+        if paths != files[: len(paths)]:
+            raise ValueError("Inconsistent Compose project metadata")
+        # A partial rollout can leave peers on the base stack.
+        for extra in files[len(paths) :]:
+            override = json.loads((root / "rootfs" / extra.lstrip("/")).read_text())
+            if not (
+                service
+                and isinstance(override, dict)
+                and list(override) == ["services"]
+                and isinstance(override["services"], dict)
+                and service not in override["services"]
+            ):
+                raise ValueError("Inconsistent Compose project metadata")
+    return files
+
+
 def capture(config: dict[str, Any], output: Path) -> None:
     config = {k: v for k, v in config.items() if k != "storage"}
     if config.keys() - {
@@ -362,7 +381,7 @@ def capture(config: dict[str, Any], output: Path) -> None:
                     {"dump": name, "config": settings_name}
                 )
         images = []
-        projects: dict[str, list[str]] = {}
+        projects: dict[str, list[tuple[str, list[str]]]] = {}
         for container in config.get("containers", []):
             inspected = json.loads(run(["docker", "inspect", container]))[0]
             image = inspected["Image"]
@@ -394,9 +413,9 @@ def capture(config: dict[str, Any], output: Path) -> None:
                 raise ValueError("Missing Compose project metadata")
             if any("rootfs/" + name.lstrip("/") not in claimed for name in compose_files):
                 raise ValueError("Deployment changed while capturing")
-            if project in projects and projects[project] != compose_files:
-                raise ValueError("Inconsistent Compose project metadata")
-            projects[project] = compose_files
+            projects.setdefault(project, []).append(
+                (labels.get("com.docker.compose.service", ""), compose_files)
+            )
             images.append(
                 {
                     "container": container,
@@ -414,7 +433,8 @@ def capture(config: dict[str, Any], output: Path) -> None:
             "directories": list(directories.values()),
             "images": images,
             "compose_projects": [
-                {"name": name, "files": paths} for name, paths in projects.items()
+                {"name": name, "files": project_files(output, members)}
+                for name, members in projects.items()
             ],
         }
         manifest.update(databases)
