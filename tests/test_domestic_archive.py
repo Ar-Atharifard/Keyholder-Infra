@@ -4,9 +4,29 @@ from pathlib import Path
 
 import pytest
 
-from scripts.gate_backup import safe_member
+from scripts.gate_backup import FILES, safe_member
 from scripts.gate_snapshot import validate_archive
-from scripts.restore_domestic import stage
+from scripts.restore_domestic import prepare_link_keys, stage
+
+
+def test_only_restored_links_get_fresh_keys(tmp_path):
+    prepare_link_keys(tmp_path)
+    assert not list(tmp_path.iterdir())
+    units = tmp_path / "etc/systemd/system"
+    units.mkdir(parents=True)
+    for name in ("node-link", "backhaul@", "t3"):
+        (units / f"kh-{name}.service").touch()
+    prepare_link_keys(tmp_path)
+    keys = list(tmp_path.glob("etc/kh-*/id"))
+    assert len(keys) == len({key.read_bytes() for key in keys}) == 4
+    assert all(key.stat().st_mode & 0o077 == 0 for key in keys)
+
+
+def test_link_backup_excludes_private_keys():
+    assert "etc/kh-node-link/known_hosts" in FILES
+    for link in ("node-link", "t1", "t2", "t3"):
+        key = Path(f"etc/kh-{link}/id")
+        assert not any(key.is_relative_to(name) for name in FILES)
 
 
 @pytest.mark.parametrize("name", ["/etc/shadow", "etc/../shadow"])

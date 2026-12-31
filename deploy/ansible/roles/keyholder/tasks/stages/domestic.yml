@@ -33,6 +33,7 @@
     dest: /usr/local/lib/keyholder-recovery/{{ item }}
     mode: '0700'
   loop:
+  - component_config.py
   - gate_backup.py
   - gate_snapshot.py
   - restore_domestic.py

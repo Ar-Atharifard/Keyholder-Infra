@@ -3,6 +3,7 @@
 
 import argparse
 import shutil
+import subprocess
 import tarfile
 import tempfile
 from pathlib import Path
@@ -14,6 +15,24 @@ if TYPE_CHECKING or __package__:
 else:
     from gate_backup import FILES
     from gate_snapshot import validate_archive
+
+
+def prepare_link_keys(root: Path) -> None:
+    for link, unit in (
+        ("node-link", "node-link"),
+        ("t1", "backhaul@"),
+        ("t2", "backhaul@"),
+        ("t3", "t3"),
+    ):
+        if (root / f"etc/systemd/system/kh-{unit}.service").is_file():
+            directory = root / f"etc/kh-{link}"
+            directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+            subprocess.run(
+                ["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(directory / "id")],
+                stdin=subprocess.DEVNULL,
+                check=True,
+                timeout=10,
+            )
 
 
 def stage(archive_path: Path, destination: Path) -> None:
@@ -54,6 +73,7 @@ def stage(archive_path: Path, destination: Path) -> None:
                 raise ValueError("Domestic archive is incomplete")
         if not list((root / "var/cache/keyholder-node-wheels").glob("*.whl")):
             raise ValueError("Domestic archive lacks pinned dependency wheels")
+        prepare_link_keys(root)
         root.rename(destination)
 
 
@@ -64,7 +84,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     try:
         stage(args.archive, args.destination)
-    except (OSError, ValueError, tarfile.TarError):
+    except (OSError, ValueError, tarfile.TarError, subprocess.SubprocessError):
         raise SystemExit(
             "Domestic staging failed; inspect the private archive and destination"
         ) from None

@@ -18,6 +18,12 @@ configuration, service definitions, exact container images, domestic archive, an
 verified release manifests/artifacts. Runtime credentials and archives stay outside
 Git. Keep repository credentials recoverable independently of the server being lost.
 
+For SSH backhauls, Gate stages fresh keys under `etc/kh-*/id` in the private
+restore directory. Before enabling links, verify the foreign host key independently,
+review peer addresses and authorize each new `id.pub` for its restricted account.
+Install the reviewed units and credentials on the replacement host. Revoke old
+keys once traffic and panel checks pass. Older archives may lack these units.
+
 Application URLs, token hashes, account mappings, quota state and tunnel identities
 must be restored, not regenerated. Captures are not distributed transactions: freeze
 changes for the final planned-migration backup and honor storage/recovery locks.

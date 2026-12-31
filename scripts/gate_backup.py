@@ -6,6 +6,12 @@ import tarfile
 from pathlib import Path
 
 FILES = [
+    "etc/systemd/system/kh-node-link.service",
+    "etc/systemd/system/kh-backhaul@.service",
+    "etc/systemd/system/kh-t3.service",
+    "etc/kh-node-link/known_hosts",
+    "etc/kh-t1/target",
+    "etc/kh-t2/target",
     "opt/marzban-node",
     "var/cache/keyholder-node-wheels",
     "usr/local/bin/rathole",
