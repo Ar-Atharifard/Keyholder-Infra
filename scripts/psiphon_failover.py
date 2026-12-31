@@ -24,6 +24,7 @@ STATE = PROMPT_STATUS.with_name("psiphon-repair")
 PORTS = {29930, 29931}
 HELPER = UNIT.name
 REJECTED_TTL = 1800
+INCONCLUSIVE = {"Gemini error 1007", "submission unconfirmed", "probe unavailable"}
 
 
 def systemctl(*args: str) -> None:
@@ -73,6 +74,9 @@ def verify_standby(port: int, active: int, rejected: dict[str, float]) -> str:
     if candidate in rejected:
         return "recently rejected exit"
     result = probe(port)
+    if result == "Gemini error 1007":
+        time.sleep(3)
+        result = probe(port)
     if result in {"reply", "region error"} and exit_ip(port) != candidate:
         return "exit changed during verification"
     if result == "region error":
@@ -134,7 +138,12 @@ def promote(config: dict, server: dict, standby: int) -> None:
         atomic_write(UNIT, updated)
         systemctl("daemon-reload")
         systemctl("restart", HELPER)
-        if relay(check=True) != "reply":
+        result = relay(check=True)
+        if result == "probe unavailable" and probe(29943) == "reply":
+            record(result, PROMPT_STATUS)
+            print("Google helper verified. Customer probe unavailable.", flush=True)
+            return
+        if result != "reply":
             raise ValueError("Customer profile did not receive a Gemini reply")
         record("reply", PROMPT_STATUS)
     except Exception:
@@ -181,6 +190,8 @@ def main() -> None:
             result = verify_standby(standby, active, rejected)
         if result == "reply":
             return
+        if result in INCONCLUSIVE:
+            raise SystemExit("Standby check inconclusive. Keeping the current connection.")
         if STATE.exists() and now - STATE.stat().st_mtime < 1800:
             raise SystemExit("Psiphon standby unavailable. Reconnect cooldown is active.")
         STATE.touch()
@@ -193,7 +204,7 @@ def main() -> None:
                 else "probe unavailable"
             )
             print(f"Reconnected standby {standby}: {result}", flush=True)
-            if result == "reply":
+            if result == "reply" or result in INCONCLUSIVE:
                 break
         if result != "reply":
             raise SystemExit("Psiphon standby unavailable.")

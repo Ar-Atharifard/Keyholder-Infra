@@ -28,6 +28,7 @@ OUTCOMES = {
     "application error",
     "reply timed out",
     "submission unconfirmed",
+    "Gemini error 1007",
     "probe unavailable",
 }
 DELIVERY_FAILURES = {"region error", "challenge", "application error", "reply timed out"}
@@ -124,6 +125,8 @@ def curl(port: int, *args: str, data: str | None = None, limit: int = 8):
 def response_outcome(body: str, marker: str) -> str:
     if re.search(r'BardErrorInfo",\[1060\b', body):
         return "region error"
+    if re.search(r'BardErrorInfo",\[1007\b', body):
+        return "Gemini error 1007"
     # shortcut: Gemini web frames are private. Treat format changes as probe failures.
     for line in body.splitlines():
         if not line.startswith("[["):
@@ -298,10 +301,11 @@ def main() -> int:
             samples = 1
             try:
                 outcome = str(relay(check=True))
-                if outcome in DELIVERY_FAILURES:
+                if outcome in DELIVERY_FAILURES or outcome == "Gemini error 1007":
+                    first = outcome
                     time.sleep(3)
                     outcome = str(relay(check=True))
-                    if outcome in DELIVERY_FAILURES:
+                    if first in DELIVERY_FAILURES and outcome in DELIVERY_FAILURES:
                         samples = 2
             except (OSError, ValueError, subprocess.SubprocessError):
                 outcome = "probe unavailable"

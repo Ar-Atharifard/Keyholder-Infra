@@ -17,6 +17,7 @@ def test_gemini_reply_requires_the_marker_in_a_model_candidate():
         return ")]}'\n\n123\n" + json.dumps([["wrb.fr", None, json.dumps(response)]])
 
     assert response_outcome(frame([["id", [marker]]]), marker) == "reply"
+    assert response_outcome('"BardErrorInfo",[1007]', marker) == "Gemini error 1007"
     assert response_outcome(frame([["id", ["different"]]]), marker) == "submission unconfirmed"
     assert response_outcome(frame([["id", [marker]]]) + '\n"BardErrorInfo",[1060]', marker) == (
         "region error"

@@ -82,7 +82,8 @@ def test_standby_skips_shared_and_recently_rejected_ip(tmp_path, monkeypatch):
     assert prompts == [29931]
 
 
-def test_failed_customer_prompt_restores_config_and_unit(tmp_path, monkeypatch):
+@pytest.mark.parametrize("unreachable", [True, False])
+def test_promotion_checks_customer_or_helper(tmp_path, monkeypatch, unreachable):
     config = tmp_path / "helper.json"
     unit = tmp_path / "helper.service"
     server = {"port": 29930}
@@ -102,12 +103,41 @@ def test_failed_customer_prompt_restores_config_and_unit(tmp_path, monkeypatch):
 
     def failed_prompt(*, check):
         assert check and "29931" in config.read_text() and "29931" in unit.read_text()
-        return "region error"
+        return "probe unavailable" if unreachable else "region error"
 
     monkeypatch.setattr(failover, "relay", failed_prompt)
+    if unreachable:
+        report = tmp_path / "report"
+        monkeypatch.setattr(failover, "PROMPT_STATUS", report)
+        monkeypatch.setattr(failover, "probe", lambda port: "reply" if port == 29943 else "")
+        failover.promote(document, server, 29931)
+        assert json.loads(report.read_text())["kind"] == "monitor"
+        assert len(restarts) == 2
+        return
     with pytest.raises(ValueError, match="Customer profile"):
         failover.promote(document, server, 29931)
     assert config.read_text() == original_config
     assert unit.read_text() == original_unit
     assert config.stat().st_mode & 0o777 == 0o640
     assert restarts == [("daemon-reload",), ("restart", failover.HELPER)] * 2
+
+
+def test_retry_unconfirmed_prompt_without_restarting(tmp_path, monkeypatch):
+    config = tmp_path / "helper.json"
+    server = {"address": "127.0.0.1", "port": 29930}
+    config.write_text(
+        json.dumps({"outbounds": [{"tag": "PSIPHON", "settings": {"servers": [server]}}]})
+    )
+    monkeypatch.setattr(failover, "CONFIG", config)
+    monkeypatch.setattr(failover, "STATE", tmp_path / "state")
+    monkeypatch.setattr(failover, "PROMPT_STATUS", tmp_path / "report")
+    monkeypatch.setattr(failover, "exit_ip", str)
+    monkeypatch.setattr(failover, "google_https_ok", lambda: True)
+    monkeypatch.setattr(failover.time, "sleep", lambda _: None)
+    monkeypatch.setattr(failover, "systemctl", lambda *args: pytest.fail(str(args)))
+    replies = iter(["Gemini error 1007", "reply", "Gemini error 1007", "Gemini error 1007"])
+    monkeypatch.setattr(failover, "probe", lambda _: next(replies))
+    failover.main()
+    with pytest.raises(SystemExit, match="inconclusive"):
+        failover.main()
+    assert next(replies, None) is None
