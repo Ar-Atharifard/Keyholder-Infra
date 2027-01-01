@@ -4,7 +4,9 @@
 import csv
 import io
 import json
+import os
 import socket
+import stat
 import subprocess
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -89,6 +91,15 @@ def main() -> None:
             result["backhauls"] = backhaul_status()
         except (OSError, ValueError):
             result["backhauls"] = {}
+    for name, file in (("proxy", "proxy.json"), ("gemini", "gemini-prompt.json")):
+        path = Path("/var/lib/keyholder-monitor") / file
+        try:
+            fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            with os.fdopen(fd, "rb") as stream:
+                if stat.S_ISREG(os.fstat(fd).st_mode):
+                    result.setdefault("checks", {})[name] = json.loads(stream.read(24576))
+        except (OSError, ValueError):
+            continue
     print(json.dumps(result))
 
 

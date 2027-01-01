@@ -1,0 +1,68 @@
+- name: Render the monitoring account's domestic profiles
+  ansible.builtin.command:
+    argv: [/opt/keyholder-admin/bin/python, '-']
+    stdin: "{{ lookup('file', playbook_dir + '/../../../scripts/export_gate_profiles.py') }}"
+  register: gate_profiles
+  changed_when: false
+  no_log: true
+
+- name: Install local checks on Gate
+  delegate_to: "{{ groups['domestic_targets'] | first }}"
+  block:
+    - name: Create the Gate probe directory
+      ansible.builtin.file:
+        path: /opt/kh-probe/scripts
+        state: directory
+        mode: '0755'
+    - name: Install probes
+      ansible.builtin.copy:
+        src: '{{ playbook_dir }}/../../../scripts/{{ item }}.py'
+        dest: /opt/kh-probe/scripts/
+        mode: '0644'
+      loop: [component_config, proxy_probe, gate_probe, gemini_monitor]
+    - name: Install monitoring credentials
+      ansible.builtin.copy:
+        content: '{{ gate_profiles.stdout | from_json | to_json }}'
+        dest: /etc/keyholder-domestic/profiles.json
+        mode: '0600'
+      no_log: true
+      diff: false
+    - name: Install probe units
+      ansible.builtin.copy:
+        src: '{{ playbook_dir }}/../../domestic/keyholder-gate-{{ item }}'
+        dest: /etc/systemd/system/
+        mode: '0644'
+      loop: ['probe@.service', proxy.timer, gemini.timer]
+    - name: Start scheduled checks
+      ansible.builtin.systemd_service:
+        name: keyholder-gate-{{ item }}.timer
+        daemon_reload: true
+        enabled: true
+        state: started
+      loop: [proxy, gemini]
+
+- name: Install the report collector
+  ansible.builtin.copy:
+    src: '{{ playbook_dir }}/../../../scripts/gate_probe.py'
+    dest: /usr/local/libexec/keyholder/gate_probe.py
+    mode: '0644'
+- name: Create collector override directories
+  ansible.builtin.file:
+    path: /etc/systemd/system/{{ item }}.service.d
+    state: directory
+    mode: '0755'
+  loop: [keyholder-proxy-probe, 'keyholder-google-canary@check']
+- name: Collect Gate reports through the existing observer
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/{{ item.key }}.service.d/gate.conf
+    mode: '0644'
+    content: |
+      [Service]
+      ExecStart=
+      ExecStart=/usr/bin/python3 /usr/local/libexec/keyholder/gate_probe.py collect {{ item.value }}
+  loop:
+    - {key: keyholder-proxy-probe, value: proxy}
+    - {key: 'keyholder-google-canary@check', value: gemini}
+- name: Reload collector units
+  ansible.builtin.systemd_service:
+    daemon_reload: true

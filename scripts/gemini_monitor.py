@@ -35,24 +35,28 @@ DELIVERY_FAILURES = {"region error", "challenge", "application error", "reply ti
 
 
 def relay_config() -> tuple[dict, int]:
-    result = subprocess.run(
-        [
-            "docker",
-            "exec",
-            "keyholder-api-1",
-            "/app/.venv/bin/python",
-            "-c",
-            EXPORT,
-            "kh_monitor",
-        ],
-        capture_output=True,
-        text=True,
-        timeout=20,
-        check=True,
-    )
-    if len(result.stdout) > 1024 * 1024:
+    if source := os.getenv("KEYHOLDER_PROFILES"):
+        data = Path(source).read_text()
+    else:
+        result = subprocess.run(
+            [
+                "docker",
+                "exec",
+                "keyholder-api-1",
+                "/app/.venv/bin/python",
+                "-c",
+                EXPORT,
+                "kh_monitor",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=20,
+            check=True,
+        )
+        data = result.stdout
+    if len(data) > 1024 * 1024:
         raise ValueError("Oversized monitoring subscription")
-    profiles = [p for p in json.loads(result.stdout) if p.get("remarks") == PROFILE]
+    profiles = [p for p in json.loads(data) if p.get("remarks") == PROFILE]
     if len(profiles) != 1:
         raise ValueError("Gemini monitoring profile is missing or ambiguous")
     config, (port,) = client_config(profiles)
@@ -68,7 +72,12 @@ def relay(check: bool = False) -> int | str:
         path = Path(directory) / "probe.json"
         path.write_text(json.dumps(config))
         path.chmod(0o600)
-        command = ["/var/lib/marzban/xray-core/xray-kh-sockslock2", "run", "-config", str(path)]
+        command = [
+            os.getenv("KEYHOLDER_PROBE_BINARY", "/var/lib/marzban/xray-core/xray-kh-sockslock2"),
+            "run",
+            "-config",
+            str(path),
+        ]
         if not check:
             return subprocess.run(
                 command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=115

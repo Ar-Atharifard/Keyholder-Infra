@@ -1,0 +1,10 @@
+[Unit]
+Description=Schedule Gate gemini checks
+
+[Timer]
+OnBootSec=90s
+OnUnitActiveSec=5min
+Unit=keyholder-gate-probe@gemini.service
+
+[Install]
+WantedBy=timers.target

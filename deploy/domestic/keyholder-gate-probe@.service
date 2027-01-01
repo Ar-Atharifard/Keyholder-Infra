@@ -1,0 +1,23 @@
+[Unit]
+Description=Gate %i check
+After=haproxy.service
+
+[Service]
+Type=oneshot
+DynamicUser=yes
+User=kh-probe
+StateDirectory=keyholder-monitor
+StateDirectoryMode=0700
+LoadCredential=profiles:/etc/keyholder-domestic/profiles.json
+Environment=KEYHOLDER_PROBE_BINARY=/opt/marzban-node/assets/xray
+WorkingDirectory=/opt/kh-probe
+ExecStart=/usr/bin/python3 -m scripts.gate_probe %i
+TimeoutStartSec=220
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+NoNewPrivileges=yes
+MemoryMax=192M
+CPUQuota=50%
+Nice=10
+UMask=0077

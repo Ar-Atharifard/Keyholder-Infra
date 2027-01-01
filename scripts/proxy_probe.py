@@ -347,6 +347,23 @@ def accept(args: argparse.Namespace) -> int:
     return 0
 
 
+def load_profiles(container: str, username: str) -> list[dict[str, Any]]:
+    source = os.getenv("KEYHOLDER_PROFILES")
+    if source:
+        data = Path(source).read_text()
+    else:
+        data = subprocess.run(
+            ["docker", "exec", container, "/app/.venv/bin/python", "-c", EXPORT, username],
+            capture_output=True,
+            text=True,
+            timeout=20,
+            check=True,
+        ).stdout
+    if len(data) > 1024 * 1024:
+        raise ValueError("Oversized monitoring subscription")
+    return json.loads(data)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--username", default="kh_monitor")
@@ -377,24 +394,7 @@ def main() -> int:
         "checked_at": dt.datetime.now(dt.timezone.utc).isoformat()  # noqa: UP017
     }
     try:
-        result = subprocess.run(
-            [
-                "docker",
-                "exec",
-                args.container,
-                "/app/.venv/bin/python",
-                "-c",
-                EXPORT,
-                args.username,
-            ],
-            capture_output=True,
-            text=True,
-            timeout=20,
-            check=True,
-        )
-        if len(result.stdout) > 1024 * 1024:
-            raise ValueError("Oversized subscription")
-        profiles = json.loads(result.stdout)
+        profiles = load_profiles(args.container, args.username)
         if args.profile_prefix:
             profiles = [p for p in profiles if p.get("remarks", "").startswith(args.profile_prefix)]
         report["profiles"] = probe(profiles, args.binary, args.domestic_prefix)

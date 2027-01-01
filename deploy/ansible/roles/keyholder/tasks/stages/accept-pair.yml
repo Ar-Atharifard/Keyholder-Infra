@@ -92,6 +92,8 @@
     recovery_activate_jobs: true
     recovery_old_writers_stopped: true
     recovery_cutover_validated: true
+- name: Schedule Gate-local checks after public acceptance
+  ansible.builtin.import_tasks: "{{ role_path }}/tasks/gate-checks.yml"
 - name: Enable the existing production jobs without another deployment command
   ansible.builtin.include_tasks: '{{ role_path }}/tasks/activate-jobs.yml'
 - name: Verify the first encrypted paired backup before completing deployment

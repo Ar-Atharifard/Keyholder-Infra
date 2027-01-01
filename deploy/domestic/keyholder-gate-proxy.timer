@@ -1,0 +1,10 @@
+[Unit]
+Description=Schedule Gate proxy checks
+
+[Timer]
+OnBootSec=90s
+OnUnitActiveSec=2min
+Unit=keyholder-gate-probe@proxy.service
+
+[Install]
+WantedBy=timers.target

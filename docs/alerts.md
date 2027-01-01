@@ -4,6 +4,15 @@ Checks run every two minutes. Notifications never change customer access.
 `keyholder monitor status` or bot `/monitor` shows incidents; `/metrics` shows
 resources. [Installation and bots](operations.md).
 
+Gate tests the domestic profiles through its loopback listener and sends a
+Gemini prompt through one profile. Braavos reads timestamped results over the
+restricted observer connection. Stale reports indicate lost visibility.
+Check public DNS and ISP access separately.
+
+After rotating `kh_monitor` or changing its profiles, refresh the private
+profile file using the export and credential tasks in
+`deploy/ansible/roles/keyholder/tasks/gate-checks.yml`. The next run picks it up.
+
 ## What reaches Telegram
 
 | Alert | When it sends | First check |
