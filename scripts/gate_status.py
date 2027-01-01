@@ -91,7 +91,11 @@ def main() -> None:
             result["backhauls"] = backhaul_status()
         except (OSError, ValueError):
             result["backhauls"] = {}
-    for name, file in (("proxy", "proxy.json"), ("gemini", "gemini-prompt.json")):
+    for name, file in (
+        ("proxy", "proxy.json"),
+        ("gemini", "gemini-prompt.json"),
+        ("paths", "paths.json"),
+    ):
         path = Path("/var/lib/keyholder-monitor") / file
         try:
             fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)

@@ -97,3 +97,21 @@ There is no false “mark solved” command. Repair, then `/runmonitor` or
 `host.conntrack` detects Linux connection-tracking pressure: warning at 75% of the
 configured limit, critical at 90%. Inspect the count, maximum and kernel table-full
 messages before changing capacity. Never flush connection tracking as a capacity fix.
+
+## Automatic recovery
+
+Gate reports HTTPS reachability every minute. Braavos combines these results
+with real subscription downloads. The preferred order is Cloudflare, Gate,
+then the direct origin. Gate forwards TLS to the origin, so a valid origin
+download and Gate's expected response to an invalid token can confirm Gate
+when inbound access from abroad fails.
+
+The controller needs three consecutive samples to leave a failing route.
+Returning from a working fallback takes eight good samples and at least
+15 minutes since the last change. DNS caches can delay convergence.
+With no verified alternative it holds the current record.
+
+T2 and T3 reconnect only after all three profiles on that tunnel fail twice
+and HAProxy reports it down. Restarts are spaced by at least three minutes
+and ten minutes per link. T1 retains its separate listener guard.
+Check the decisions with `journalctl -u keyholder-subscription-failover`.
